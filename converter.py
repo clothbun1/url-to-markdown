@@ -1,0 +1,469 @@
+"""Webpage fetching, clutter removal, Markdown conversion, and LLM token estimation."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urljoin, urlparse
+
+import httpx
+import tiktoken
+from bs4 import BeautifulSoup, Tag
+from markdownify import MarkdownConverter
+from readability import Document
+
+
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": (
+        "text/html,application/xhtml+xml,application/xml;q=0.9,"
+        "image/avif,image/webp,*/*;q=0.8"
+    ),
+    "Accept-Language": "en-US,en;q=0.9",
+    "DNT": "1",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+}
+
+CLUTTER_TAGS = {
+    "script",
+    "style",
+    "noscript",
+    "iframe",
+    "svg",
+    "canvas",
+    "video",
+    "audio",
+    "form",
+    "button",
+    "input",
+    "select",
+    "textarea",
+    "nav",
+    "footer",
+    "aside",
+}
+
+CLUTTER_PATTERN = re.compile(
+    r"(^|[-_\s])("
+    r"nav|navbar|navigation|menu|sidebar|side-bar|footer|cookie|consent|"
+    r"popup|modal|banner|advert|ad-slot|adsense|promo|newsletter|subscribe|"
+    r"social-share|share-buttons|share-tools|social-links|comments|comment-section|"
+    r"related-posts|related-content|tag-list|breadcrumb|breadcrumbs|toc|table-of-contents|"
+    r"editsection|catlinks|navbox|sistersitebox|jump-link|skip-link"
+    r")($|[-_\s])",
+    re.IGNORECASE,
+)
+
+# Input token pricing in USD per 1,000,000 tokens (standard context tiers)
+LLM_PRICING = [
+    {
+        "model": "Gemini 2.5 Pro",
+        "provider": "Google",
+        "price_per_1m": 1.25,
+    },
+    {
+        "model": "GPT-4o",
+        "provider": "OpenAI",
+        "price_per_1m": 2.50,
+    },
+    {
+        "model": "Claude 3.7 Sonnet",
+        "provider": "Anthropic",
+        "price_per_1m": 3.00,
+    },
+]
+
+_ENCODING = None
+
+
+class ConversionError(Exception):
+    """User-facing error raised when a URL cannot be validated, fetched, or parsed."""
+
+    def __init__(self, message: str, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+@dataclass
+class ConversionResult:
+    """Structured output from converting a webpage URL to clean Markdown."""
+
+    url: str
+    final_url: str
+    title: str
+    markdown: str
+    stats: dict[str, Any]
+    costs: list[dict[str, Any]]
+
+
+def _get_tokenizer():
+    """Lazily initialize and cache the tiktoken o200k_base encoder."""
+    global _ENCODING
+    if _ENCODING is None:
+        try:
+            _ENCODING = tiktoken.get_encoding("o200k_base")
+        except Exception:
+            _ENCODING = False
+    return _ENCODING if _ENCODING is not False else None
+
+
+def count_tokens(text: str) -> tuple[int, str]:
+    """Return (token_count, tokenizer_label) for the given text."""
+    if not text:
+        return 0, "tiktoken (o200k_base)"
+    enc = _get_tokenizer()
+    if enc is not None:
+        return len(enc.encode(text, disallowed_special=())), "tiktoken (o200k_base)"
+    # Fallback approximation (~4 chars per token) if tiktoken data cannot load
+    return max(1, math.ceil(len(text) / 4)), "estimated (~4 chars/token)"
+
+
+def validate_url(raw_url: str) -> str:
+    """Validate and normalize the user-provided URL."""
+    url = (raw_url or "").strip()
+    if not url:
+        raise ConversionError("Please enter a webpage URL to convert.", status_code=400)
+
+    if any(ch.isspace() for ch in url):
+        raise ConversionError(
+            "The URL contains spaces. Please enter a valid webpage URL.",
+            status_code=400,
+        )
+
+    parsed = urlparse(url)
+    if not parsed.scheme:
+        raise ConversionError(
+            "Please include http:// or https:// at the start of the URL "
+            "(for example, https://en.wikipedia.org/wiki/Markdown).",
+            status_code=400,
+        )
+
+    if parsed.scheme.lower() not in {"http", "https"}:
+        raise ConversionError(
+            f"Unsupported URL scheme '{parsed.scheme}'. Only http:// and https:// URLs are supported.",
+            status_code=400,
+        )
+
+    hostname = (parsed.hostname or "").strip(".")
+    if not parsed.netloc or not hostname:
+        raise ConversionError(
+            "Please enter a valid webpage URL with a domain name (e.g., https://example.com).",
+            status_code=400,
+        )
+
+    if "." not in hostname and hostname != "localhost":
+        raise ConversionError(
+            "Please enter a valid webpage URL with a domain name (e.g., https://example.com).",
+            status_code=400,
+        )
+
+    return url
+
+
+async def fetch_html(url: str) -> tuple[str, str]:
+    """Fetch HTML from the target URL using realistic browser headers."""
+    timeout = httpx.Timeout(15.0, connect=10.0)
+    try:
+        async with httpx.AsyncClient(
+            headers=BROWSER_HEADERS,
+            follow_redirects=True,
+            timeout=timeout,
+        ) as client:
+            response = await client.get(url)
+    except httpx.TimeoutException as exc:
+        raise ConversionError(
+            "The request timed out after 15 seconds. The website may be slow or unreachable.",
+            status_code=504,
+        ) from exc
+    except httpx.TooManyRedirects as exc:
+        raise ConversionError(
+            "Too many redirects while trying to reach that URL.",
+            status_code=502,
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise ConversionError(
+            f"Could not connect to the website: {exc}",
+            status_code=502,
+        ) from exc
+
+    status = response.status_code
+    if status in (401, 403):
+        raise ConversionError(
+            f"Access blocked (HTTP {status}): This website rejected the automated request "
+            "or requires authentication/CAPTCHA.",
+            status_code=422,
+        )
+    if status == 404:
+        raise ConversionError(
+            "Page not found (HTTP 404): Double-check that the URL exists.",
+            status_code=422,
+        )
+    if status == 429:
+        raise ConversionError(
+            "Rate limited (HTTP 429): The website is temporarily blocking requests. Please try again later.",
+            status_code=429,
+        )
+    if status == 502:
+        raise ConversionError(
+            "Could not reach the website (HTTP 502 Bad Gateway). The domain may not exist or the server is unreachable.",
+            status_code=422,
+        )
+    if status >= 400:
+        raise ConversionError(
+            f"The website returned an error (HTTP {status} {response.reason_phrase}).",
+            status_code=422,
+        )
+
+    content_type = response.headers.get("content-type", "").lower()
+    if content_type and not any(
+        allowed in content_type for allowed in ("text/html", "application/xhtml+xml", "text/plain")
+    ):
+        raise ConversionError(
+            f"Unsupported content type '{content_type.split(';')[0]}'. "
+            "Please enter a URL for an HTML webpage.",
+            status_code=422,
+        )
+
+    html = response.text
+    if not html or not html.strip():
+        raise ConversionError(
+            "The website returned an empty response.",
+            status_code=422,
+        )
+
+    # Detect common anti-bot / JS challenge pages
+    lowered = html[:4000].lower()
+    if (
+        "just a moment..." in lowered
+        and ("cloudflare" in lowered or "cf-browser-verification" in lowered)
+    ):
+        raise ConversionError(
+            "This website is protected by a Cloudflare anti-bot challenge and blocked automated extraction.",
+            status_code=422,
+        )
+
+    return html, str(response.url)
+
+
+def _extract_code_language(el: Tag) -> str:
+    """Extract programming language hint from <pre> or <code> CSS classes."""
+    candidates = [el]
+    code_child = el.find("code")
+    if isinstance(code_child, Tag):
+        candidates.append(code_child)
+
+    for node in candidates:
+        classes = node.get("class") or []
+        if isinstance(classes, str):
+            classes = classes.split()
+        for cls in classes:
+            for prefix in ("language-", "lang-", "highlight-source-"):
+                if cls.startswith(prefix):
+                    lang = cls[len(prefix) :].strip()
+                    if lang and lang not in ("none", "text", "plain"):
+                        return lang
+    return ""
+
+
+class CleanMarkdownConverter(MarkdownConverter):
+    """Customized MarkdownConverter that preserves fenced code language hints and clean tables."""
+
+    def convert_pre(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        code_text = el.get_text()
+        if not code_text.strip():
+            return ""
+        lang = _extract_code_language(el)
+        code_text = code_text.strip("\n")
+        return f"\n\n```{lang}\n{code_text}\n```\n\n"
+
+    def convert_td(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        # Collapse embedded newlines inside table cells so GFM tables stay valid
+        cleaned = " ".join(text.split())
+        return f" {cleaned} |"
+
+    def convert_th(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        cleaned = " ".join(text.split())
+        return f" {cleaned} |"
+
+    def convert_a(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        result = super().convert_a(el, text, parent_tags)
+        # Fix linked headings like "[## Title](url)" -> "## [Title](url)"
+        match = re.match(r"^\[(#{1,6})\s+(.+?)\]\((.+)\)$", result.strip(), re.DOTALL)
+        if match:
+            hashes, label, href = match.groups()
+            return f"\n\n{hashes} [{label.strip()}]({href})\n\n"
+        return result
+
+
+def _strip_clutter(soup: BeautifulSoup, base_url: str) -> None:
+    """Remove boilerplate tags/containers and normalize links inside BeautifulSoup."""
+    for tag in soup.find_all(CLUTTER_TAGS):
+        tag.decompose()
+
+    # Remove hidden elements and common clutter classes/IDs
+    for tag in list(soup.find_all(True)):
+        if getattr(tag, "attrs", None) is None:
+            continue
+        if tag.name in ("html", "body", "main", "article"):
+            continue
+        style = (tag.get("style") or "").replace(" ", "").lower()
+        if "display:none" in style or "visibility:hidden" in style:
+            tag.decompose()
+            continue
+
+        attrs_text = " ".join(
+            [
+                str(tag.get("id") or ""),
+                " ".join(tag.get("class") or []) if isinstance(tag.get("class"), list) else str(tag.get("class") or ""),
+                str(tag.get("role") or ""),
+                str(tag.get("data-component") or ""),
+                str(tag.get("data-testid") or ""),
+            ]
+        )
+        if attrs_text.strip() and CLUTTER_PATTERN.search(attrs_text):
+            tag.decompose()
+
+    # Convert relative links to absolute URLs and remove empty/JS links
+    for anchor in soup.find_all("a"):
+        href = (anchor.get("href") or "").strip()
+        if not href or href.startswith("#") or href.lower().startswith("javascript:"):
+            anchor.unwrap()
+            continue
+        anchor["href"] = urljoin(base_url, href)
+
+    # Remove images with data URIs or tracking pixels; keep clean alt-text or absolute src
+    for img in soup.find_all("img"):
+        src = (img.get("src") or "").strip()
+        if not src or src.startswith("data:"):
+            img.decompose()
+            continue
+        img["src"] = urljoin(base_url, src)
+
+
+def extract_clean_markdown(html: str, final_url: str) -> tuple[str, str]:
+    """Extract the main article from raw HTML and convert it to clean Markdown."""
+    raw_soup = BeautifulSoup(html, "lxml")
+    page_title = ""
+    if raw_soup.title and raw_soup.title.string:
+        page_title = " ".join(raw_soup.title.string.split())
+
+    doc = Document(html)
+    readability_title = (doc.short_title() or "").strip()
+    title = readability_title or page_title or urlparse(final_url).netloc
+
+    article_html = doc.summary(html_partial=True)
+    article_soup = BeautifulSoup(article_html, "lxml")
+    _strip_clutter(article_soup, final_url)
+    readability_text_len = len(article_soup.get_text(strip=True))
+
+    # Prefer semantic <article> if readability missed it (e.g., picked a sidebar widget)
+    raw_article = raw_soup.find("article")
+    if raw_article is not None:
+        semantic_soup = BeautifulSoup(str(raw_article), "lxml")
+        _strip_clutter(semantic_soup, final_url)
+        semantic_len = len(semantic_soup.get_text(strip=True))
+        if semantic_len >= 400 and (
+            readability_text_len < 200 or readability_text_len < 0.6 * semantic_len
+        ):
+            article_soup = semantic_soup
+            readability_text_len = semantic_len
+
+    # Fallback to <main> or <body> if readability still returned very little content
+    if readability_text_len < 150:
+        fallback_node = raw_soup.find("main") or raw_soup.body or raw_soup
+        article_soup = BeautifulSoup(str(fallback_node), "lxml")
+        _strip_clutter(article_soup, final_url)
+
+    converter = CleanMarkdownConverter(
+        heading_style="ATX",
+        bullets="-",
+        strip=["img"],  # Keep text-centric LLM context clean without noisy image markdown unless needed
+    )
+    markdown = converter.convert_soup(article_soup)
+
+    # Normalize whitespace: strip trailing spaces on lines and collapse 3+ newlines
+    lines = [line.rstrip() for line in markdown.splitlines()]
+    markdown = "\n".join(lines)
+    markdown = re.sub(r"\n{3,}", "\n\n", markdown).strip()
+
+    if not markdown:
+        raise ConversionError(
+            "Could not extract readable content from this webpage. "
+            "The page may rely heavily on client-side JavaScript rendering.",
+            status_code=422,
+        )
+
+    # Ensure the document starts with the page title heading if not already present
+    if title and not re.match(r"^#\s+", markdown):
+        markdown = f"# {title}\n\n{markdown}"
+
+    return title, markdown
+
+
+def build_stats_and_costs(raw_html: str, markdown: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Compute token counts, character/word counts, token savings, and LLM API cost estimates."""
+    markdown_tokens, tokenizer_label = count_tokens(markdown)
+    raw_html_tokens, _ = count_tokens(raw_html)
+
+    tokens_saved = max(0, raw_html_tokens - markdown_tokens)
+    savings_percent = (
+        round((tokens_saved / raw_html_tokens) * 100, 1) if raw_html_tokens > 0 else 0.0
+    )
+
+    char_count = len(markdown)
+    word_count = len(markdown.split())
+
+    stats = {
+        "markdown_tokens": markdown_tokens,
+        "raw_html_tokens": raw_html_tokens,
+        "tokens_saved": tokens_saved,
+        "savings_percent": savings_percent,
+        "word_count": word_count,
+        "char_count": char_count,
+        "raw_char_count": len(raw_html),
+        "tokenizer": tokenizer_label,
+    }
+
+    costs = []
+    for entry in LLM_PRICING:
+        md_cost = (markdown_tokens / 1_000_000) * entry["price_per_1m"]
+        raw_cost = (raw_html_tokens / 1_000_000) * entry["price_per_1m"]
+        costs.append(
+            {
+                "model": entry["model"],
+                "provider": entry["provider"],
+                "price_per_1m": entry["price_per_1m"],
+                "estimated_cost_usd": md_cost,
+                "raw_html_cost_usd": raw_cost,
+            }
+        )
+
+    return stats, costs
+
+
+async def convert_url_to_markdown(raw_url: str) -> ConversionResult:
+    """End-to-end pipeline: validate URL -> fetch HTML -> clean Markdown -> stats & costs."""
+    url = validate_url(raw_url)
+    raw_html, final_url = await fetch_html(url)
+    title, markdown = extract_clean_markdown(raw_html, final_url)
+    stats, costs = build_stats_and_costs(raw_html, markdown)
+
+    return ConversionResult(
+        url=url,
+        final_url=final_url,
+        title=title,
+        markdown=markdown,
+        stats=stats,
+        costs=costs,
+    )

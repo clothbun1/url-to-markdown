@@ -1,0 +1,523 @@
+"""Sitemap parsing, concurrent batch URL conversion, and .md/.zip export utilities."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import re
+import zipfile
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+from lxml import etree
+
+from converter import (
+    BROWSER_HEADERS,
+    LLM_PRICING,
+    ConversionError,
+    convert_url_to_markdown,
+    validate_url,
+)
+
+MAX_BATCH_URLS = 50
+MAX_CONCURRENCY = 5
+PER_URL_TIMEOUT_SECONDS = 15.0
+MAX_CHILD_SITEMAPS = 30
+
+NON_WEBPAGE_EXTENSIONS = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".svg",
+    ".ico",
+    ".bmp",
+    ".tiff",
+    ".avif",
+    ".pdf",
+    ".xml",
+    ".xsl",
+    ".xslt",
+    ".zip",
+    ".gz",
+    ".tar",
+    ".rar",
+    ".7z",
+    ".mp4",
+    ".webm",
+    ".mov",
+    ".avi",
+    ".mp3",
+    ".wav",
+    ".ogg",
+    ".flac",
+    ".css",
+    ".js",
+    ".mjs",
+    ".json",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".eot",
+    ".otf",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+    ".csv",
+}
+
+
+def _local_name(tag: Any) -> str:
+    """Return lowercase XML tag name without namespace prefix."""
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _is_webpage_url(url: str) -> bool:
+    """Return True if URL is valid http(s) and does not point to a non-HTML asset."""
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return False
+    path = parsed.path.lower()
+    for ext in NON_WEBPAGE_EXTENSIONS:
+        if path.endswith(ext):
+            return False
+    return True
+
+
+def _deduplicate_urls(urls: list[str]) -> list[str]:
+    """Deduplicate URLs while preserving original order."""
+    seen: set[str] = set()
+    unique: list[str] = []
+    for raw in urls:
+        cleaned = (raw or "").strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            unique.append(cleaned)
+    return unique
+
+
+async def _fetch_xml_bytes(url: str, client: httpx.AsyncClient) -> bytes:
+    """Fetch XML content from a sitemap URL with friendly error handling."""
+    try:
+        response = await client.get(url)
+    except httpx.TimeoutException as exc:
+        raise ConversionError(
+            f"Timed out fetching sitemap '{url}'.",
+            status_code=504,
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise ConversionError(
+            f"Could not fetch sitemap '{url}': {exc}",
+            status_code=502,
+        ) from exc
+
+    if response.status_code in (401, 403):
+        raise ConversionError(
+            f"Access blocked (HTTP {response.status_code}) when fetching sitemap '{url}'.",
+            status_code=422,
+        )
+    if response.status_code == 404:
+        raise ConversionError(
+            f"Sitemap not found (HTTP 404) at '{url}'.",
+            status_code=422,
+        )
+    if response.status_code >= 400:
+        raise ConversionError(
+            f"Failed to fetch sitemap '{url}' (HTTP {response.status_code}).",
+            status_code=422,
+        )
+
+    if not response.content or not response.content.strip():
+        raise ConversionError(f"Sitemap '{url}' is empty.", status_code=422)
+    return response.content
+
+
+def _parse_xml_root(xml_bytes: bytes) -> etree._Element:
+    """Parse sitemap XML bytes safely without network or external entity resolution."""
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=False)
+    try:
+        return etree.fromstring(xml_bytes, parser=parser)
+    except etree.XMLSyntaxError as exc:
+        raise ConversionError(
+            f"Invalid XML sitemap format: {exc}",
+            status_code=400,
+        ) from exc
+
+
+def _extract_locs(root: etree._Element, parent_tag: str) -> list[str]:
+    """Extract stripped <loc> text from elements matching parent_tag ('url' or 'sitemap')."""
+    locs: list[str] = []
+    for elem in root.iter():
+        if _local_name(elem.tag) == parent_tag:
+            for child in elem:
+                if _local_name(child.tag) == "loc" and child.text:
+                    text = child.text.strip()
+                    if text:
+                        locs.append(text)
+    return locs
+
+
+async def parse_sitemap(
+    sitemap_url: str | None = None,
+    xml_bytes: bytes | None = None,
+) -> dict[str, Any]:
+    """Parse a sitemap URL or uploaded XML bytes, including 1 level of nested sitemaps."""
+    if not sitemap_url and xml_bytes is None:
+        raise ConversionError(
+            "Please provide either a sitemap URL or upload a .xml sitemap file.",
+            status_code=400,
+        )
+
+    timeout = httpx.Timeout(PER_URL_TIMEOUT_SECONDS, connect=10.0)
+    async with httpx.AsyncClient(
+        headers=BROWSER_HEADERS,
+        follow_redirects=True,
+        timeout=timeout,
+    ) as client:
+        if sitemap_url:
+            validated_url = validate_url(sitemap_url)
+            xml_bytes = await _fetch_xml_bytes(validated_url, client)
+
+        assert xml_bytes is not None
+        if not xml_bytes.strip():
+            raise ConversionError("The uploaded XML file is empty.", status_code=400)
+
+        root = _parse_xml_root(xml_bytes)
+        root_name = _local_name(root.tag)
+
+        raw_locs: list[str] = []
+        child_sitemaps_fetched = 0
+        child_sitemaps_failed = 0
+
+        if root_name == "urlset":
+            raw_locs = _extract_locs(root, "url")
+        elif root_name == "sitemapindex":
+            child_urls = _deduplicate_urls(_extract_locs(root, "sitemap"))[:MAX_CHILD_SITEMAPS]
+            if not child_urls:
+                raise ConversionError(
+                    "The sitemap index does not contain any child sitemap <loc> entries.",
+                    status_code=422,
+                )
+
+            sem = asyncio.Semaphore(MAX_CONCURRENCY)
+
+            async def _fetch_child(child_url: str) -> list[str]:
+                nonlocal child_sitemaps_fetched, child_sitemaps_failed
+                async with sem:
+                    try:
+                        child_bytes = await asyncio.wait_for(
+                            _fetch_xml_bytes(child_url, client),
+                            timeout=PER_URL_TIMEOUT_SECONDS,
+                        )
+                        child_root = _parse_xml_root(child_bytes)
+                        if _local_name(child_root.tag) == "urlset":
+                            child_sitemaps_fetched += 1
+                            return _extract_locs(child_root, "url")
+                        child_sitemaps_failed += 1
+                        return []
+                    except Exception:
+                        child_sitemaps_failed += 1
+                        return []
+
+            child_results = await asyncio.gather(*[_fetch_child(cu) for cu in child_urls])
+            for group in child_results:
+                raw_locs.extend(group)
+        else:
+            raise ConversionError(
+                f"Unsupported XML root tag '<{root_name}>'. Expected <urlset> or <sitemapindex>.",
+                status_code=400,
+            )
+
+    webpage_urls = _deduplicate_urls([u for u in raw_locs if _is_webpage_url(u)])
+    if not webpage_urls:
+        raise ConversionError(
+            "No valid webpage URLs were found in this sitemap.",
+            status_code=422,
+        )
+
+    total_found = len(webpage_urls)
+    capped = total_found > MAX_BATCH_URLS
+    selected_urls = webpage_urls[:MAX_BATCH_URLS]
+
+    notes: list[str] = []
+    if capped:
+        notes.append(
+            f"Sitemap contained {total_found} webpage URLs; capped at the first {MAX_BATCH_URLS} URLs."
+        )
+    if child_sitemaps_failed > 0:
+        notes.append(
+            f"{child_sitemaps_failed} nested child sitemap(s) could not be fetched or parsed."
+        )
+
+    return {
+        "urls": selected_urls,
+        "total_found": total_found,
+        "returned_count": len(selected_urls),
+        "capped": capped,
+        "max_batch_size": MAX_BATCH_URLS,
+        "child_sitemaps_fetched": child_sitemaps_fetched,
+        "note": " ".join(notes) if notes else None,
+    }
+
+
+async def convert_batch(raw_urls: list[str]) -> dict[str, Any]:
+    """Convert up to 50 URLs concurrently (max 5 at a time) with per-URL timeouts and error isolation."""
+    unique_urls = _deduplicate_urls(raw_urls)
+    if not unique_urls:
+        raise ConversionError("Please provide at least one URL to convert.", status_code=400)
+    if len(unique_urls) > MAX_BATCH_URLS:
+        raise ConversionError(
+            f"Batch size exceeds the maximum limit of {MAX_BATCH_URLS} URLs (received {len(unique_urls)}).",
+            status_code=400,
+        )
+
+    semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+
+    async def _convert_one(url: str) -> dict[str, Any]:
+        async with semaphore:
+            try:
+                res = await asyncio.wait_for(
+                    convert_url_to_markdown(url),
+                    timeout=PER_URL_TIMEOUT_SECONDS,
+                )
+                return {
+                    "url": res.url,
+                    "final_url": res.final_url,
+                    "title": res.title,
+                    "status": "success",
+                    "error": None,
+                    "markdown": res.markdown,
+                    "markdown_tokens": res.stats["markdown_tokens"],
+                    "raw_html_tokens": res.stats["raw_html_tokens"],
+                    "tokens_saved": res.stats["tokens_saved"],
+                    "savings_percent": res.stats["savings_percent"],
+                    "word_count": res.stats["word_count"],
+                    "char_count": res.stats["char_count"],
+                }
+            except asyncio.TimeoutError:
+                return {
+                    "url": url,
+                    "final_url": None,
+                    "title": None,
+                    "status": "failed",
+                    "error": f"Request timed out after {int(PER_URL_TIMEOUT_SECONDS)} seconds.",
+                    "markdown": None,
+                    "markdown_tokens": 0,
+                    "raw_html_tokens": 0,
+                    "tokens_saved": 0,
+                    "savings_percent": 0.0,
+                    "word_count": 0,
+                    "char_count": 0,
+                }
+            except ConversionError as exc:
+                return {
+                    "url": url,
+                    "final_url": None,
+                    "title": None,
+                    "status": "failed",
+                    "error": exc.message,
+                    "markdown": None,
+                    "markdown_tokens": 0,
+                    "raw_html_tokens": 0,
+                    "tokens_saved": 0,
+                    "savings_percent": 0.0,
+                    "word_count": 0,
+                    "char_count": 0,
+                }
+            except Exception as exc:
+                return {
+                    "url": url,
+                    "final_url": None,
+                    "title": None,
+                    "status": "failed",
+                    "error": f"Unexpected error: {exc}",
+                    "markdown": None,
+                    "markdown_tokens": 0,
+                    "raw_html_tokens": 0,
+                    "tokens_saved": 0,
+                    "savings_percent": 0.0,
+                    "word_count": 0,
+                    "char_count": 0,
+                }
+
+    results = await asyncio.gather(*[_convert_one(u) for u in unique_urls])
+
+    succeeded = [r for r in results if r["status"] == "success"]
+    failed = [r for r in results if r["status"] == "failed"]
+
+    total_md_tokens = sum(r["markdown_tokens"] for r in succeeded)
+    total_raw_tokens = sum(r["raw_html_tokens"] for r in succeeded)
+    total_tokens_saved = max(0, total_raw_tokens - total_md_tokens)
+    savings_percent = (
+        round((total_tokens_saved / total_raw_tokens) * 100, 1) if total_raw_tokens > 0 else 0.0
+    )
+
+    estimated_costs = [
+        {
+            "model": entry["model"],
+            "provider": entry["provider"],
+            "price_per_1m": entry["price_per_1m"],
+            "estimated_cost_usd": (total_md_tokens / 1_000_000) * entry["price_per_1m"],
+            "raw_html_cost_usd": (total_raw_tokens / 1_000_000) * entry["price_per_1m"],
+        }
+        for entry in LLM_PRICING
+    ]
+
+    summary = {
+        "total_urls": len(results),
+        "total_succeeded": len(succeeded),
+        "total_failed": len(failed),
+        "total_markdown_tokens": total_md_tokens,
+        "total_raw_html_tokens": total_raw_tokens,
+        "total_tokens_saved": total_tokens_saved,
+        "savings_percent": savings_percent,
+        "total_word_count": sum(r["word_count"] for r in succeeded),
+        "total_char_count": sum(r["char_count"] for r in succeeded),
+        "estimated_costs": estimated_costs,
+    }
+
+    return {"results": results, "summary": summary}
+
+
+def _slugify(text: str, fallback: str = "page") -> str:
+    """Create a clean, filesystem-safe slug."""
+    slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+    return slug[:60] if slug else fallback
+
+
+def _url_slug(url: str, title: str | None = None) -> str:
+    """Derive a clean slug from the URL path (with title/domain fallback)."""
+    parsed = urlparse(url or "")
+    path_part = parsed.path.strip("/")
+    if path_part:
+        return _slugify(path_part, fallback="page")
+    if title:
+        return _slugify(title, fallback="page")
+    return _slugify(parsed.netloc or "page", fallback="page")
+
+
+def _anchor_slug(text: str) -> str:
+    """Generate a GitHub-style Markdown heading anchor."""
+    cleaned = re.sub(r"[^\w\s-]", "", (text or "").lower()).strip()
+    return re.sub(r"[\s]+", "-", cleaned)
+
+
+def build_combined_markdown(results: list[dict[str, Any]]) -> bytes:
+    """Combine successful batch pages into one Markdown file with a Table of Contents."""
+    succeeded = [r for r in results if r.get("status") == "success" and r.get("markdown")]
+    if not succeeded:
+        raise ConversionError(
+            "No successful converted pages found to export.",
+            status_code=400,
+        )
+
+    toc_lines = ["# Batch Markdown Export", "", "## Table of Contents", ""]
+    sections: list[str] = []
+
+    for idx, item in enumerate(succeeded, start=1):
+        title = (item.get("title") or item.get("url") or f"Page {idx}").strip()
+        source_url = item.get("final_url") or item.get("url") or ""
+        heading_text = f"{idx}. {title}"
+        toc_lines.append(f"{idx}. [{title}](#{_anchor_slug(heading_text)}) — {source_url}")
+
+        body = (item.get("markdown") or "").strip()
+        sections.append(
+            f"---\n\n## {heading_text}\n\nSource: {source_url}\n\n{body}"
+        )
+
+    combined = "\n".join(toc_lines) + "\n\n" + "\n\n".join(sections) + "\n"
+    return combined.encode("utf-8")
+
+
+def build_zip_archive(results: list[dict[str, Any]]) -> bytes:
+    """Package successful pages as numbered .md files plus _batch_summary.md inside a .zip."""
+    succeeded = [r for r in results if r.get("status") == "success" and r.get("markdown")]
+    failed = [r for r in results if r.get("status") == "failed"]
+
+    if not succeeded:
+        raise ConversionError(
+            "No successful converted pages found to export.",
+            status_code=400,
+        )
+
+    buf = io.BytesIO()
+    used_names: set[str] = set()
+    summary_rows: list[str] = []
+
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for idx, item in enumerate(succeeded, start=1):
+            url = item.get("final_url") or item.get("url") or ""
+            title = (item.get("title") or url or f"Page {idx}").strip()
+            base_slug = _url_slug(url, title)
+            filename = f"{idx:02d}-{base_slug}.md"
+            while filename in used_names:
+                filename = f"{idx:02d}-{base_slug}-{len(used_names)}.md"
+            used_names.add(filename)
+
+            md_content = (item.get("markdown") or "").strip()
+            file_body = f"<!-- Source: {url} -->\n\n{md_content}\n"
+            zf.writestr(filename, file_body.encode("utf-8"))
+
+            md_tok = int(item.get("markdown_tokens") or 0)
+            raw_tok = int(item.get("raw_html_tokens") or 0)
+            saved_tok = int(item.get("tokens_saved") or 0)
+            safe_title = title.replace("|", "\\|")
+            summary_rows.append(
+                f"| `{filename}` | {safe_title} | {url} | {md_tok:,} | {raw_tok:,} | {saved_tok:,} |"
+            )
+
+        total_md = sum(int(r.get("markdown_tokens") or 0) for r in succeeded)
+        total_raw = sum(int(r.get("raw_html_tokens") or 0) for r in succeeded)
+        total_saved = max(0, total_raw - total_md)
+        pct = round((total_saved / total_raw) * 100, 1) if total_raw > 0 else 0.0
+
+        summary_lines = [
+            "# Batch Conversion Summary",
+            "",
+            f"- **Total URLs processed:** {len(succeeded) + len(failed)}",
+            f"- **Succeeded:** {len(succeeded)}",
+            f"- **Failed:** {len(failed)}",
+            f"- **Combined Markdown tokens:** {total_md:,}",
+            f"- **Combined Raw HTML tokens:** {total_raw:,}",
+            f"- **Total tokens saved:** {total_saved:,} ({pct}%)",
+            "",
+            "## Estimated Batch Input API Costs",
+            "",
+            "| Model | Price / 1M Tokens | Clean Markdown Cost | Raw HTML Cost |",
+            "| :--- | :---: | :---: | :---: |",
+        ]
+
+        for entry in LLM_PRICING:
+            md_cost = (total_md / 1_000_000) * entry["price_per_1m"]
+            raw_cost = (total_raw / 1_000_000) * entry["price_per_1m"]
+            summary_lines.append(
+                f"| {entry['model']} | ${entry['price_per_1m']:.2f} | ${md_cost:.5f} | ${raw_cost:.5f} |"
+            )
+
+        summary_lines.extend(
+            [
+                "",
+                "## Converted Pages",
+                "",
+                "| File | Page Title | Source URL | Markdown Tokens | Raw HTML Tokens | Tokens Saved |",
+                "| :--- | :--- | :--- | :---: | :---: | :---: |",
+                *summary_rows,
+            ]
+        )
+
+        if failed:
+            summary_lines.extend(["", "## Failed URLs", ""])
+            for item in failed:
+                err = item.get("error") or "Unknown error"
+                summary_lines.append(f"- `{item.get('url')}` — {err}")
+
+        zf.writestr("_batch_summary.md", ("\n".join(summary_lines) + "\n").encode("utf-8"))
+
+    return buf.getvalue()
