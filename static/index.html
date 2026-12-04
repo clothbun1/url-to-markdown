@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>URL to Clean Markdown &amp; LLM Token Estimator</title>
+  <script>
+    (function () {
+      const saved = localStorage.getItem("theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      if (saved === "dark" || (!saved && prefersDark)) {
+        document.documentElement.classList.add("dark");
+      }
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
+  <style>
+    html.dark {
+      color-scheme: dark;
+    }
+    .prose pre {
+      background-color: #0f172a;
+      color: #e2e8f0;
+      border-radius: 0.75rem;
+      padding: 1rem;
+      overflow-x: auto;
+      border: 1px solid #1e293b;
+    }
+    .prose code {
+      word-break: break-word;
+    }
+    .prose pre code {
+      word-break: normal;
+    }
+    .prose table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .prose th,
+    .prose td {
+      border: 1px solid #cbd5e1;
+      padding: 0.5rem 0.75rem;
+    }
+    .prose th {
+      background-color: #f8fafc;
+    }
+    .dark .prose th,
+    .dark .prose td {
+      border-color: #334155;
+    }
+    .dark .prose th {
+      background-color: #1e293b;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen antialiased transition-colors duration-200">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+    <!-- Header -->
+    <header class="mb-6">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="flex items-start gap-3">
+          <div class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-500/20">
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              URL to Clean Markdown &amp; LLM Token Estimator
+            </h1>
+            <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Extract clean article Markdown from any webpage or sitemap and measure LLM token savings &amp; costs.
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+          <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20 dark:ring-emerald-500/30">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+            Local FastAPI Server
+          </span>
+
+          <button
+            id="theme-toggle"
+            type="button"
+            aria-label="Toggle Dark or Light Mode"
+            class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-sm transition"
+          >
+            <svg id="icon-sun" class="hidden h-4 w-4 text-amber-400" viewBox="0 0 20 20" fill="currentColor">
+              <path d="M10 2a.75.75 0 01.75.75v1.5a.75.75 0 01-1.5 0v-1.5A.75.75 0 0110 2zM10 15a.75.75 0 01.75.75v1.5a.75.75 0 01-1.5 0v-1.5A.75.75 0 0110 15zM10 7a3 3 0 100 6 3 3 0 000-6zM15.657 5.404a.75.75 0 10-1.06-1.06l-1.061 1.06a.75.75 0 001.06 1.06l1.06-1.06zM6.464 14.596a.75.75 0 10-1.06-1.06l-1.06 1.06a.75.75 0 001.06 1.06l1.06-1.06zM18 10a.75.75 0 01-.75.75h-1.5a.75.75 0 010-1.5h1.5A.75.75 0 0118 10zM5 10a.75.75 0 01-.75.75h-1.5a.75.75 0 010-1.5h1.5A.75.75 0 015 10zM14.596 15.657a.75.75 0 001.06-1.06l-1.06-1.061a.75.75 0 10-1.06 1.06l1.06 1.06zM5.404 6.464a.75.75 0 001.06-1.06l-1.06-1.06a.75.75 0 10-1.06 1.06l1.06 1.06z" />
+            </svg>
+            <svg id="icon-moon" class="h-4 w-4 text-slate-600" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M7.455 2.004a.75.75 0 01.26.77 7 7 0 009.958 7.967.75.75 0 011.067.853A8.5 8.5 0 116.647 1.921a.75.75 0 01.808.083z" clip-rule="evenodd" />
+            </svg>
+            <span id="theme-label">Dark</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mode Switcher Tabs -->
+      <div class="mt-5 inline-flex flex-wrap rounded-xl bg-slate-200/80 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-800" role="tablist" aria-label="Converter mode">
+        <button
+          id="mode-single-tab"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          class="rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm transition"
+        >
+          Single URL
+        </button>
+        <button
+          id="mode-batch-tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          class="rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition"
+        >
+          Batch &amp; Sitemap (Up to 50 URLs)
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== SINGLE URL MODE ==================== -->
+    <div id="single-mode-panel">
+      <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 mb-6 transition-colors">
+        <form id="convert-form" class="flex flex-col sm:flex-row gap-3">
+          <div class="relative flex-1">
+            <label for="url-input" class="sr-only">Webpage URL</label>
+            <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400 dark:text-slate-500">
+              <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M12.586 4.586a2 2 0 112.828 2.828l-3 3a2 2 0 01-2.828 0 1 1 0 00-1.414 1.414 4 4 0 005.656 0l3-3a4 4 0 00-5.656-5.656l-1.5 1.5a1 1 0 101.414 1.414l1.5-1.5zm-5 5a2 2 0 012.828 0 1 1 0 101.414-1.414 4 4 0 00-5.656 0l-3 3a4 4 0 105.656 5.656l1.5-1.5a1 1 0 10-1.414-1.414l-1.5 1.5a2 2 0 11-2.828-2.828l3-3z" clip-rule="evenodd" />
+              </svg>
+            </span>
+            <input
+              id="url-input"
+              type="text"
+              inputmode="url"
+              autocomplete="url"
+              placeholder="Paste any URL (e.g., https://en.wikipedia.org/wiki/Markdown)"
+              class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-10 pr-4 py-3 text-sm sm:text-base text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 font-mono"
+              required
+            />
+          </div>
+          <button
+            id="convert-btn"
+            type="submit"
+            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm sm:text-base font-semibold text-white shadow-sm hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900 disabled:opacity-60 disabled:cursor-not-allowed transition"
+          >
+            <svg id="btn-spinner" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="btn-label">Convert</span>
+          </button>
+        </form>
+
+        <!-- Example URL Chips -->
+        <div class="mt-3.5 flex flex-wrap items-center gap-2 text-xs">
+          <span class="text-slate-500 dark:text-slate-400 font-medium">Try an example URL:</span>
+          <button
+            type="button"
+            data-sample-url="https://en.wikipedia.org/wiki/Markdown"
+            class="sample-btn inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 py-1 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-500/60 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-indigo-500"></span>
+            Wikipedia: Markdown
+          </button>
+          <button
+            type="button"
+            data-sample-url="https://www.anthropic.com/engineering/building-effective-agents"
+            class="sample-btn inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 py-1 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-500/60 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+            Tech Blog: Building Agents
+          </button>
+          <button
+            type="button"
+            data-sample-url="https://docs.python.org/3/tutorial/datastructures.html"
+            class="sample-btn inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3 py-1 text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-500/60 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+            Python Docs: Data Structures
+          </button>
+        </div>
+
+        <!-- Loading Status Indicator -->
+        <div id="loading-status" class="hidden mt-4 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-4 py-3 text-sm text-indigo-800 dark:text-indigo-200" role="status" aria-live="polite">
+          <div class="flex items-center gap-3">
+            <svg class="h-4 w-4 animate-spin text-indigo-600 dark:text-indigo-400 shrink-0" viewBox="0 0 24 24" fill="none">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="loading-text" class="font-medium">Fetching page &amp; cleaning Markdown...</span>
+          </div>
+        </div>
+
+        <!-- Error Alert -->
+        <div id="error-banner" class="hidden mt-4 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50 dark:bg-rose-950/50 p-4 text-sm text-rose-800 dark:text-rose-200" role="alert">
+          <div class="flex items-start gap-3">
+            <svg class="h-5 w-5 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd" />
+            </svg>
+            <div class="flex-1 min-w-0">
+              <p class="font-semibold">Unable to convert URL</p>
+              <p id="error-message" class="mt-0.5 text-rose-700 dark:text-rose-300 break-words"></p>
+            </div>
+            <button id="dismiss-error" type="button" class="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Single Results Area -->
+      <main id="results-section" class="hidden space-y-6">
+        <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 transition-colors">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div class="min-w-0">
+              <h2 id="page-title" class="text-lg font-semibold text-slate-900 dark:text-white truncate">Converted Page</h2>
+              <a id="source-link" href="#" target="_blank" rel="noopener noreferrer" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline break-all"></a>
+            </div>
+            <span id="tokenizer-label" class="self-start sm:self-auto text-xs text-slate-500 dark:text-slate-400 font-mono whitespace-nowrap rounded-md bg-slate-100 dark:bg-slate-800 px-2.5 py-1"></span>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mt-4">
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 p-3.5">
+              <p class="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Markdown Tokens</p>
+              <p id="stat-md-tokens" class="mt-1 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">0</p>
+              <p id="stat-raw-tokens" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">Raw HTML: 0</p>
+            </div>
+
+            <div class="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 p-3.5">
+              <p class="text-[11px] sm:text-xs font-medium text-emerald-700 dark:text-emerald-300 uppercase tracking-wide">Tokens Saved</p>
+              <p id="stat-tokens-saved" class="mt-1 text-xl sm:text-2xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">0</p>
+              <p id="stat-savings-pct" class="mt-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">0% smaller than raw HTML</p>
+            </div>
+
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 p-3.5">
+              <p class="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Words</p>
+              <p id="stat-words" class="mt-1 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">0</p>
+              <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Clean article text</p>
+            </div>
+
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 p-3.5">
+              <p class="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Characters</p>
+              <p id="stat-chars" class="mt-1 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">0</p>
+              <p id="stat-raw-chars" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">Raw HTML: 0</p>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2.5">
+              Estimated LLM Input API Cost (Clean Markdown vs. Raw HTML)
+            </h3>
+            <div id="cost-cards" class="grid grid-cols-1 lg:grid-cols-3 gap-3"></div>
+          </div>
+        </section>
+
+        <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800">
+            <div class="inline-flex self-start rounded-xl bg-slate-200/80 dark:bg-slate-800 p-1" role="tablist" aria-label="Markdown view mode">
+              <button
+                id="tab-raw"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-medium bg-white dark:bg-slate-950 text-slate-900 dark:text-white shadow-sm transition"
+              >
+                Raw Markdown
+              </button>
+              <button
+                id="tab-preview"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition"
+              >
+                Rendered Preview
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+              <button
+                id="copy-btn"
+                type="button"
+                class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-sm transition"
+              >
+                <svg class="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M7 3.5A1.5 1.5 0 018.5 2h3.879a1.5 1.5 0 011.06.44l3.122 3.12A1.5 1.5 0 0117 6.622V12.5a1.5 1.5 0 01-1.5 1.5h-1v-3.379a3 3 0 00-.879-2.121L10.5 5.379A3 3 0 008.379 4.5H7v-1z" />
+                  <path d="M4.5 6A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h7a1.5 1.5 0 001.5-1.5v-5.879a1.5 1.5 0 00-.44-1.06L9.44 6.439A1.5 1.5 0 008.378 6H4.5z" />
+                </svg>
+                <span id="copy-label">Copy Markdown</span>
+              </button>
+
+              <button
+                id="download-btn"
+                type="button"
+                class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-indigo-600 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 shadow-sm transition"
+              >
+                <svg class="h-4 w-4 text-slate-300 dark:text-indigo-100" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z" />
+                  <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z" />
+                </svg>
+                Download .md
+              </button>
+            </div>
+          </div>
+
+          <div id="raw-view" class="p-4 sm:p-6">
+            <pre class="w-full max-h-[65vh] overflow-auto rounded-xl bg-slate-900 dark:bg-slate-950 text-slate-100 p-4 sm:p-5 text-xs sm:text-sm font-mono leading-relaxed whitespace-pre-wrap break-words border border-slate-800"><code id="raw-markdown"></code></pre>
+          </div>
+
+          <div id="preview-view" class="hidden p-5 sm:p-8 max-h-[65vh] overflow-auto">
+            <article id="rendered-markdown" class="prose prose-slate dark:prose-invert max-w-none"></article>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ==================== BATCH & SITEMAP MODE ==================== -->
+    <div id="batch-mode-panel" class="hidden">
+      <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 mb-6 space-y-5 transition-colors">
+        <!-- Load from Sitemap Bar -->
+        <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-3">
+            <h2 class="text-sm font-semibold text-slate-900 dark:text-white">Load from Sitemap</h2>
+            <span class="text-xs text-slate-500 dark:text-slate-400">Supports sitemap.xml URLs, nested sitemap indexes, or local .xml uploads</span>
+          </div>
+
+          <div class="flex flex-col lg:flex-row gap-3">
+            <!-- Sitemap URL Input + Extract Button -->
+            <div class="flex flex-col sm:flex-row flex-1 gap-2.5">
+              <input
+                id="sitemap-url-input"
+                type="text"
+                inputmode="url"
+                placeholder="https://example.com/sitemap.xml"
+                class="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 font-mono"
+              />
+              <button
+                id="extract-sitemap-btn"
+                type="button"
+                class="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed transition whitespace-nowrap"
+              >
+                <svg id="sitemap-spinner" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                </svg>
+                <span id="extract-sitemap-label">Extract URLs</span>
+              </button>
+            </div>
+
+            <!-- Drag & Drop / Upload .xml -->
+            <div
+              id="sitemap-dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Upload or drop a local .xml sitemap file"
+              class="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900/80 px-4 py-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300 hover:border-indigo-400 dark:hover:border-indigo-500 hover:text-indigo-700 dark:hover:text-indigo-300 cursor-pointer transition whitespace-nowrap"
+            >
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 6.707a1 1 0 010-1.414l3-3a1 1 0 011.414 0l3 3a1 1 0 01-1.414 1.414L11 5.414V13a1 1 0 11-2 0V5.414L7.707 6.707a1 1 0 01-1.414 0z" clip-rule="evenodd" />
+              </svg>
+              <span>Drop or upload .xml</span>
+              <input id="sitemap-file-input" type="file" accept=".xml,application/xml,text/xml" class="hidden" />
+            </div>
+          </div>
+
+          <!-- Sitemap Extraction Info / Cap Note -->
+          <div id="sitemap-note-banner" class="hidden mt-3 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200"></div>
+        </div>
+
+        <!-- Batch URLs Textarea -->
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label for="batch-urls-input" class="text-sm font-semibold text-slate-900 dark:text-white">
+              URLs to Convert <span class="font-normal text-slate-500 dark:text-slate-400">(one per line)</span>
+            </label>
+            <div class="flex items-center gap-3">
+              <span id="batch-url-counter" class="text-xs font-mono font-semibold rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-slate-700 dark:text-slate-200">
+                0 / 50 URLs
+              </span>
+              <button id="clear-batch-btn" type="button" class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            id="batch-urls-input"
+            rows="7"
+            placeholder="https://en.wikipedia.org/wiki/Markdown&#10;https://www.anthropic.com/engineering/building-effective-agents&#10;https://docs.python.org/3/tutorial/datastructures.html"
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3.5 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 leading-relaxed"
+          ></textarea>
+
+          <!-- Actions Row -->
+          <div class="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <button
+              id="sample-batch-btn"
+              type="button"
+              class="inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-indigo-300 dark:hover:border-indigo-500/60 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+            >
+              <span class="h-1.5 w-1.5 rounded-full bg-indigo-500"></span>
+              Try Sample Batch (3 URLs)
+            </button>
+
+            <button
+              id="convert-batch-btn"
+              type="button"
+              class="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm sm:text-base font-semibold text-white shadow-sm hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900 disabled:opacity-60 disabled:cursor-not-allowed transition"
+            >
+              <svg id="batch-btn-spinner" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+              </svg>
+              <span id="batch-btn-label">Convert Batch</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Batch Loading Indicator -->
+        <div id="batch-loading-status" class="hidden rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 px-4 py-3 text-sm text-indigo-800 dark:text-indigo-200" role="status" aria-live="polite">
+          <div class="flex items-center gap-3">
+            <svg class="h-4 w-4 animate-spin text-indigo-600 dark:text-indigo-400 shrink-0" viewBox="0 0 24 24" fill="none">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="batch-loading-text" class="font-medium">Converting URLs... this may take a few seconds</span>
+          </div>
+        </div>
+
+        <!-- Batch Error Alert -->
+        <div id="batch-error-banner" class="hidden rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50 dark:bg-rose-950/50 p-4 text-sm text-rose-800 dark:text-rose-200" role="alert">
+          <div class="flex items-start gap-3">
+            <svg class="h-5 w-5 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd" />
+            </svg>
+            <div class="flex-1 min-w-0">
+              <p class="font-semibold">Batch processing error</p>
+              <p id="batch-error-message" class="mt-0.5 text-rose-700 dark:text-rose-300 break-words"></p>
+            </div>
+            <button id="dismiss-batch-error" type="button" class="text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-white text-xs font-medium shrink-0">Dismiss</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Batch Results Dashboard -->
+      <section id="batch-results-section" class="hidden space-y-6">
+        <!-- Batch Summary Bar -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 transition-colors">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
+            <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Batch Conversion Summary</h2>
+            <span class="text-xs text-slate-500 dark:text-slate-400 font-mono">tiktoken (o200k_base)</span>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mt-4">
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 p-3.5">
+              <p class="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Pages Succeeded</p>
+              <p id="batch-stat-succeeded" class="mt-1 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">0</p>
+              <p id="batch-stat-failed" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">0 failed</p>
+            </div>
+
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 p-3.5">
+              <p class="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Combined Tokens</p>
+              <p id="batch-stat-tokens" class="mt-1 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">0</p>
+              <p id="batch-stat-raw-tokens" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">Raw HTML: 0</p>
+            </div>
+
+            <div class="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 p-3.5">
+              <p class="text-[11px] sm:text-xs font-medium text-emerald-700 dark:text-emerald-300 uppercase tracking-wide">Total Tokens Saved</p>
+              <p id="batch-stat-saved" class="mt-1 text-xl sm:text-2xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">0</p>
+              <p id="batch-stat-savings-pct" class="mt-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">0% smaller than raw HTML</p>
+            </div>
+
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 p-3.5">
+              <p class="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide">Combined Words</p>
+              <p id="batch-stat-words" class="mt-1 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">0</p>
+              <p id="batch-stat-chars" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">0 chars</p>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2.5">
+              Estimated Batch LLM Input API Cost (Clean Markdown vs. Raw HTML)
+            </h3>
+            <div id="batch-cost-cards" class="grid grid-cols-1 lg:grid-cols-3 gap-3"></div>
+          </div>
+
+          <!-- Prominent Batch Export Action Buttons -->
+          <div class="mt-5 pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
+            <button
+              id="copy-combined-btn"
+              type="button"
+              class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              <svg class="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 20 20" fill="currentColor">
+                <path d="M7 3.5A1.5 1.5 0 018.5 2h3.879a1.5 1.5 0 011.06.44l3.122 3.12A1.5 1.5 0 0117 6.622V12.5a1.5 1.5 0 01-1.5 1.5h-1v-3.379a3 3 0 00-.879-2.121L10.5 5.379A3 3 0 008.379 4.5H7v-1z" />
+                <path d="M4.5 6A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h7a1.5 1.5 0 001.5-1.5v-5.879a1.5 1.5 0 00-.44-1.06L9.44 6.439A1.5 1.5 0 008.378 6H4.5z" />
+              </svg>
+              <span id="copy-combined-label">Copy Combined Markdown</span>
+            </button>
+
+            <button
+              id="download-combined-btn"
+              type="button"
+              class="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 dark:border dark:border-slate-700 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-slate-800 dark:hover:bg-slate-700 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              <svg class="h-4 w-4 text-slate-300" viewBox="0 0 20 20" fill="currentColor">
+                <path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z" />
+                <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z" />
+              </svg>
+              Download Combined .md
+            </button>
+
+            <button
+              id="download-zip-btn"
+              type="button"
+              class="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-indigo-500 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition"
+            >
+              <svg class="h-4 w-4 text-indigo-100" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm4 1a1 1 0 100 2h1a1 1 0 100-2H8zm2 3a1 1 0 100 2h1a1 1 0 100-2h-1zm-2 3a1 1 0 100 2h1a1 1 0 100-2H8z" clip-rule="evenodd" />
+              </svg>
+              Download .zip Archive
+            </button>
+          </div>
+        </div>
+
+        <!-- Per-URL Results List / Table -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
+          <div class="px-4 sm:px-6 py-3.5 bg-slate-50 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Converted Pages</h3>
+            <span id="batch-results-count" class="text-xs text-slate-500 dark:text-slate-400"></span>
+          </div>
+          <div id="batch-results-list" class="divide-y divide-slate-200 dark:divide-slate-800"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
