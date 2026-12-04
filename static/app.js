@@ -97,6 +97,97 @@
     URL.revokeObjectURL(objectUrl);
   }
 
+  function stripMarkdownSegment(text, stripImages, stripLinks) {
+    let out = text;
+
+    // 1. Always process "Strip all images" BEFORE "Strip all links"
+    if (stripImages) {
+      // Linked images: [![alt](img-url)](link-url) -> ""
+      out = out.replace(
+        /\[!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
+        ""
+      );
+      // Standard images: ![alt](img-url) or ![alt](img-url "title") -> ""
+      out = out.replace(
+        /!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
+        ""
+      );
+      // Reference-style images: ![alt][ref] -> ""
+      out = out.replace(/!\[(?:[^\]\\]|\\.)*\]\[[^\]]*\]/g, "");
+    }
+
+    // 2. Process "Strip all links" after images
+    if (stripLinks) {
+      // If images were kept, unwrap linked images [![alt](img-url)](link-url) -> ![alt](img-url)
+      if (!stripImages) {
+        out = out.replace(
+          /\[(!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\))\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
+          "$1"
+        );
+      }
+      // Standard Markdown links: [visible text](url) -> visible text (supports 1-level nested brackets, skips ![alt](url))
+      out = out.replace(
+        /(?<!!)\[((?:[^\[\]\\]|\\.|\[[^\[\]]*\])+)\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
+        "$1"
+      );
+      // Empty-text links: [](url) -> ""
+      out = out.replace(
+        /(?<!!)\[\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
+        ""
+      );
+      // Reference-style links: [visible text][ref] -> visible text
+      out = out.replace(/(?<!!)\[((?:[^\]\\]|\\.)+)\]\[[^\]]*\]/g, "$1");
+      // Angle-bracket autolinks: <https://...> -> ""
+      out = out.replace(/<https?:\/\/[^>\s]+>/gi, "");
+    }
+
+    return out;
+  }
+
+  function stripMarkdown(markdown, { stripImages = false, stripLinks = false } = {}) {
+    const raw = markdown || "";
+    if (!stripImages && !stripLinks) {
+      return raw;
+    }
+
+    const parts = raw.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
+    const cleaned = parts
+      .map((part, idx) => (idx % 2 === 1 ? part : stripMarkdownSegment(part, stripImages, stripLinks)))
+      .join("");
+
+    return cleaned
+      .replace(/[ \t]+$/gm, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function getTodayIsoDate() {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  function escapeYamlString(value) {
+    return String(value || "")
+      .replace(/[\r\n]+/g, " ")
+      .trim()
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"');
+  }
+
+  function buildPageFrontmatter({ title, sourceUrl, tokens }) {
+    return [
+      "---",
+      `title: "${escapeYamlString(title)}"`,
+      `source_url: "${escapeYamlString(sourceUrl)}"`,
+      `scraped_date: "${getTodayIsoDate()}"`,
+      `tokens: ${Number(tokens || 0)}`,
+      "---",
+    ].join("\n");
+  }
+
   // ==================== SINGLE URL MODE ====================
   const form = document.getElementById("convert-form");
   const urlInput = document.getElementById("url-input");
@@ -135,6 +226,10 @@
   const copyBtn = document.getElementById("copy-btn");
   const copyLabel = document.getElementById("copy-label");
   const downloadBtn = document.getElementById("download-btn");
+  const singleStripImages = document.getElementById("single-strip-images");
+  const singleStripLinks = document.getElementById("single-strip-links");
+  const singleIncludeFrontmatter = document.getElementById("single-include-frontmatter");
+  const singleRagBtn = document.getElementById("single-rag-btn");
 
   const LOADING_MESSAGES = [
     "Fetching page & cleaning Markdown...",
@@ -142,6 +237,11 @@
     "Counting tokens & estimating LLM costs...",
   ];
 
+  let originalSingleMarkdown = "";
+  let originalSingleUrl = "";
+  let originalSingleStats = null;
+  let originalSingleCosts = [];
+  let singleCountSeq = 0;
   let currentMarkdown = "";
   let currentTitle = "converted-page";
   let copyTimeout = null;
@@ -202,24 +302,20 @@
     }
   }
 
-  function renderResults(data) {
-    currentMarkdown = data.markdown || "";
-    currentTitle = data.title || "converted-page";
+  function renderSingleStatsAndCosts(stats, costs) {
+    tokenizerLabelEl.textContent = stats.tokenizer || "";
+    statMdTokens.textContent = fmtInt(stats.markdown_tokens);
+    statRawTokens.textContent = `Raw HTML: ${fmtInt(stats.raw_html_tokens)}`;
+    statTokensSaved.textContent = fmtInt(stats.tokens_saved);
+    statSavingsPct.textContent = `${stats.savings_percent}% smaller than raw HTML`;
+    statWords.textContent = fmtInt(stats.word_count);
+    statChars.textContent = fmtInt(stats.char_count);
+    statRawChars.textContent = `Raw HTML: ${fmtInt(stats.raw_char_count)}`;
+    renderCostCards(costCardsEl, costs);
+  }
 
-    pageTitleEl.textContent = currentTitle;
-    sourceLinkEl.textContent = data.final_url || data.url;
-    sourceLinkEl.href = data.final_url || data.url;
-    tokenizerLabelEl.textContent = data.stats.tokenizer || "";
-
-    statMdTokens.textContent = fmtInt(data.stats.markdown_tokens);
-    statRawTokens.textContent = `Raw HTML: ${fmtInt(data.stats.raw_html_tokens)}`;
-    statTokensSaved.textContent = fmtInt(data.stats.tokens_saved);
-    statSavingsPct.textContent = `${data.stats.savings_percent}% smaller than raw HTML`;
-    statWords.textContent = fmtInt(data.stats.word_count);
-    statChars.textContent = fmtInt(data.stats.char_count);
-    statRawChars.textContent = `Raw HTML: ${fmtInt(data.stats.raw_char_count)}`;
-
-    renderCostCards(costCardsEl, data.costs);
+  function renderSingleMarkdownContent(markdown) {
+    currentMarkdown = markdown;
     rawMarkdownEl.textContent = currentMarkdown;
 
     if (window.marked && window.DOMPurify) {
@@ -229,8 +325,84 @@
     } else {
       renderedMarkdownEl.textContent = currentMarkdown;
     }
+  }
 
+  async function applySingleCleaning() {
+    if (!originalSingleMarkdown && !originalSingleStats) return;
+
+    const stripImages = Boolean(singleStripImages.checked);
+    const stripLinks = Boolean(singleStripLinks.checked);
+    const includeFrontmatter = isPro && Boolean(singleIncludeFrontmatter.checked);
+    const bodyMd = stripMarkdown(originalSingleMarkdown, { stripImages, stripLinks });
+
+    const seq = ++singleCountSeq;
+    if (!stripImages && !stripLinks && !includeFrontmatter && originalSingleStats) {
+      renderSingleMarkdownContent(bodyMd);
+      renderSingleStatsAndCosts(originalSingleStats, originalSingleCosts);
+      return;
+    }
+
+    try {
+      let bodyTokens = originalSingleStats ? originalSingleStats.markdown_tokens : 0;
+      if (stripImages || stripLinks) {
+        const bodyResp = await fetch("/api/count-tokens", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: bodyMd,
+            raw_html_tokens: originalSingleStats ? originalSingleStats.raw_html_tokens : 0,
+            raw_char_count: originalSingleStats ? originalSingleStats.raw_char_count : 0,
+          }),
+        });
+        if (!bodyResp.ok || seq !== singleCountSeq) return;
+        const bodyData = await bodyResp.json();
+        if (seq !== singleCountSeq) return;
+        bodyTokens = bodyData.stats.markdown_tokens;
+
+        if (!includeFrontmatter) {
+          renderSingleMarkdownContent(bodyMd);
+          renderSingleStatsAndCosts(bodyData.stats, bodyData.costs);
+          return;
+        }
+      }
+
+      const finalMd = includeFrontmatter
+        ? `${buildPageFrontmatter({ title: currentTitle, sourceUrl: originalSingleUrl, tokens: bodyTokens })}\n\n${bodyMd}`
+        : bodyMd;
+      renderSingleMarkdownContent(finalMd);
+
+      const fullResp = await fetch("/api/count-tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: finalMd,
+          raw_html_tokens: originalSingleStats ? originalSingleStats.raw_html_tokens : 0,
+          raw_char_count: originalSingleStats ? originalSingleStats.raw_char_count : 0,
+        }),
+      });
+      if (!fullResp.ok || seq !== singleCountSeq) return;
+      const fullData = await fullResp.json();
+      if (seq !== singleCountSeq) return;
+      renderSingleStatsAndCosts(fullData.stats, fullData.costs);
+    } catch {
+      renderSingleMarkdownContent(bodyMd);
+    }
+  }
+
+  function renderResults(data) {
+    originalSingleMarkdown = data.markdown || "";
+    originalSingleUrl = data.final_url || data.url || "";
+    originalSingleStats = data.stats || {};
+    originalSingleCosts = data.costs || [];
+    currentTitle = data.title || "converted-page";
+
+    pageTitleEl.textContent = currentTitle;
+    sourceLinkEl.textContent = originalSingleUrl;
+    sourceLinkEl.href = originalSingleUrl;
+
+    renderSingleStatsAndCosts(originalSingleStats, originalSingleCosts);
     resultsSection.classList.remove("hidden");
+    applySingleCleaning();
   }
 
   async function convertUrl(url) {
@@ -274,6 +446,26 @@
 
   tabRaw.addEventListener("click", () => setViewMode("raw"));
   tabPreview.addEventListener("click", () => setViewMode("preview"));
+  singleStripImages.addEventListener("change", applySingleCleaning);
+  singleStripLinks.addEventListener("change", applySingleCleaning);
+
+  function guardProFrontmatterClick(event) {
+    if (!isPro) {
+      event.preventDefault();
+      event.target.checked = false;
+      openProModal();
+    }
+  }
+
+  singleIncludeFrontmatter.addEventListener("click", guardProFrontmatterClick);
+  singleIncludeFrontmatter.addEventListener("change", () => {
+    if (!isPro) {
+      singleIncludeFrontmatter.checked = false;
+      openProModal();
+      return;
+    }
+    applySingleCleaning();
+  });
 
   copyBtn.addEventListener("click", async () => {
     if (!currentMarkdown) return;
@@ -301,12 +493,28 @@
   });
 
   // ==================== BATCH & SITEMAP MODE ====================
-  const MAX_BATCH_URLS = 50;
+  const FREE_BATCH_LIMIT = 5;
+  const PRO_BATCH_LIMIT = 50;
+  const PRO_KEY_STORAGE = "pro_access_key";
   const SAMPLE_BATCH_URLS = [
     "https://en.wikipedia.org/wiki/Markdown",
     "https://www.anthropic.com/engineering/building-effective-agents",
     "https://docs.python.org/3/tutorial/datastructures.html",
   ];
+
+  const proHeaderBadge = document.getElementById("pro-header-badge");
+  const freeUpgradeBanner = document.getElementById("free-upgrade-banner");
+  const convertFirst5Btn = document.getElementById("convert-first-5-btn");
+  const unlockProBtn = document.getElementById("unlock-pro-btn");
+
+  const proModal = document.getElementById("pro-modal");
+  const closeProModalBtn = document.getElementById("close-pro-modal");
+  const proKeyForm = document.getElementById("pro-key-form");
+  const proKeyInput = document.getElementById("pro-key-input");
+  const activateProBtn = document.getElementById("activate-pro-btn");
+  const proKeyFeedback = document.getElementById("pro-key-feedback");
+  const proActiveFooter = document.getElementById("pro-active-footer");
+  const deactivateProBtn = document.getElementById("deactivate-pro-btn");
 
   const sitemapUrlInput = document.getElementById("sitemap-url-input");
   const extractSitemapBtn = document.getElementById("extract-sitemap-btn");
@@ -326,11 +534,17 @@
 
   const batchLoadingStatus = document.getElementById("batch-loading-status");
   const batchLoadingText = document.getElementById("batch-loading-text");
+  const batchProgressBar = document.getElementById("batch-progress-bar");
+  const batchProgressPct = document.getElementById("batch-progress-pct");
   const batchErrorBanner = document.getElementById("batch-error-banner");
   const batchErrorMessage = document.getElementById("batch-error-message");
   const dismissBatchErrorBtn = document.getElementById("dismiss-batch-error");
 
   const batchResultsSection = document.getElementById("batch-results-section");
+  const batchSummaryCard = document.getElementById("batch-summary-card");
+  const batchStripImages = document.getElementById("batch-strip-images");
+  const batchStripLinks = document.getElementById("batch-strip-links");
+  const batchIncludeFrontmatter = document.getElementById("batch-include-frontmatter");
   const batchStatSucceeded = document.getElementById("batch-stat-succeeded");
   const batchStatFailed = document.getElementById("batch-stat-failed");
   const batchStatTokens = document.getElementById("batch-stat-tokens");
@@ -345,11 +559,29 @@
   const copyCombinedLabel = document.getElementById("copy-combined-label");
   const downloadCombinedBtn = document.getElementById("download-combined-btn");
   const downloadZipBtn = document.getElementById("download-zip-btn");
+  const batchRagBtn = document.getElementById("batch-rag-btn");
   const batchResultsCount = document.getElementById("batch-results-count");
   const batchResultsList = document.getElementById("batch-results-list");
 
+  const ragModal = document.getElementById("rag-modal");
+  const closeRagModalBtn = document.getElementById("close-rag-modal");
+  const cancelRagBtn = document.getElementById("cancel-rag-btn");
+  const ragExportForm = document.getElementById("rag-export-form");
+  const ragMaxTokens = document.getElementById("rag-max-tokens");
+  const ragOverlapTokens = document.getElementById("rag-overlap-tokens");
+  const ragExportError = document.getElementById("rag-export-error");
+  const ragDownloadBtn = document.getElementById("rag-download-btn");
+  let ragExportMode = "single";
+
+  let originalBatchResults = [];
+  let originalBatchSummary = null;
+  let currentBatchExportItems = [];
   let currentBatchResults = [];
+  let batchRowRefs = [];
+  let batchCountSeq = 0;
   let batchCopyTimeout = null;
+  let proAccessKey = localStorage.getItem(PRO_KEY_STORAGE) || "";
+  let isPro = false;
 
   function parseTextareaUrls() {
     return batchUrlsInput.value
@@ -358,18 +590,102 @@
       .filter(Boolean);
   }
 
+  function syncProUI() {
+    proHeaderBadge.classList.toggle("hidden", !isPro);
+    proActiveFooter.classList.toggle("hidden", !isPro);
+    updateBatchCounter();
+  }
+
   function updateBatchCounter() {
     const count = parseTextareaUrls().length;
-    batchUrlCounter.textContent = `${count} / ${MAX_BATCH_URLS} URLs`;
-    const overLimit = count > MAX_BATCH_URLS;
-    batchUrlCounter.classList.toggle("bg-rose-100", overLimit);
-    batchUrlCounter.classList.toggle("text-rose-700", overLimit);
-    batchUrlCounter.classList.toggle("dark:bg-rose-950/70", overLimit);
-    batchUrlCounter.classList.toggle("dark:text-rose-300", overLimit);
-    batchUrlCounter.classList.toggle("bg-slate-100", !overLimit);
-    batchUrlCounter.classList.toggle("text-slate-700", !overLimit);
-    batchUrlCounter.classList.toggle("dark:bg-slate-800", !overLimit);
-    batchUrlCounter.classList.toggle("dark:text-slate-200", !overLimit);
+    const activeLimit = isPro ? PRO_BATCH_LIMIT : FREE_BATCH_LIMIT;
+    batchUrlCounter.textContent = isPro
+      ? `${count} / ${PRO_BATCH_LIMIT} Pro URLs`
+      : `${count} / ${FREE_BATCH_LIMIT} Free URLs`;
+
+    const overFree = !isPro && count > FREE_BATCH_LIMIT;
+    const overPro = isPro && count > PRO_BATCH_LIMIT;
+
+    batchUrlCounter.classList.remove(
+      "bg-slate-100", "text-slate-700", "dark:bg-slate-800", "dark:text-slate-200",
+      "bg-amber-100", "text-amber-800", "dark:bg-amber-950/60", "dark:text-amber-300", "ring-1", "ring-amber-300", "dark:ring-amber-700",
+      "bg-rose-100", "text-rose-700", "dark:bg-rose-950/70", "dark:text-rose-300",
+      "bg-indigo-50", "text-indigo-700", "dark:bg-indigo-950/60", "dark:text-indigo-300"
+    );
+
+    if (overPro) {
+      batchUrlCounter.classList.add("bg-rose-100", "text-rose-700", "dark:bg-rose-950/70", "dark:text-rose-300");
+    } else if (overFree) {
+      batchUrlCounter.classList.add(
+        "bg-amber-100", "text-amber-800", "dark:bg-amber-950/60", "dark:text-amber-300",
+        "ring-1", "ring-amber-300", "dark:ring-amber-700"
+      );
+    } else if (isPro) {
+      batchUrlCounter.classList.add("bg-indigo-50", "text-indigo-700", "dark:bg-indigo-950/60", "dark:text-indigo-300");
+    } else {
+      batchUrlCounter.classList.add("bg-slate-100", "text-slate-700", "dark:bg-slate-800", "dark:text-slate-200");
+    }
+
+    freeUpgradeBanner.classList.toggle("hidden", !overFree);
+  }
+
+  function showProFeedback(message, isSuccess) {
+    proKeyFeedback.textContent = message;
+    proKeyFeedback.classList.remove("hidden", "text-rose-600", "dark:text-rose-400", "text-emerald-600", "dark:text-emerald-400");
+    proKeyFeedback.classList.add(
+      isSuccess ? "text-emerald-600" : "text-rose-600",
+      isSuccess ? "dark:text-emerald-400" : "dark:text-rose-400"
+    );
+  }
+
+  function openProModal() {
+    proKeyFeedback.classList.add("hidden");
+    proKeyFeedback.textContent = "";
+    proKeyInput.value = proAccessKey;
+    proModal.classList.remove("hidden");
+    setTimeout(() => proKeyInput.focus(), 50);
+  }
+
+  function closeProModal() {
+    proModal.classList.add("hidden");
+  }
+
+  async function verifyProKey(key, { silent = false } = {}) {
+    const trimmed = (key || "").trim();
+    if (!trimmed) {
+      if (!silent) showProFeedback("Please enter a Pro Access Key.", false);
+      return false;
+    }
+
+    try {
+      const resp = await fetch("/api/verify-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: trimmed }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.valid) {
+        proAccessKey = trimmed;
+        isPro = true;
+        localStorage.setItem(PRO_KEY_STORAGE, trimmed);
+        syncProUI();
+        return true;
+      }
+      if (!silent) {
+        showProFeedback(data.error || "Invalid Pro Access Key.", false);
+      } else {
+        localStorage.removeItem(PRO_KEY_STORAGE);
+        proAccessKey = "";
+        isPro = false;
+        syncProUI();
+      }
+      return false;
+    } catch {
+      if (!silent) {
+        showProFeedback("Could not reach the backend server to verify key.", false);
+      }
+      return false;
+    }
   }
 
   function showBatchError(msg) {
@@ -388,13 +704,20 @@
     extractSitemapLabel.textContent = isLoading ? "Extracting..." : "Extract URLs";
   }
 
+  function updateBatchProgress(completed, total, percent) {
+    const pct = Math.max(0, Math.min(100, Number(percent || 0)));
+    batchLoadingText.textContent = `Processed ${completed} of ${total} URL${total === 1 ? "" : "s"} — ${pct}%`;
+    batchProgressPct.textContent = `${pct}%`;
+    batchProgressBar.style.width = `${pct}%`;
+  }
+
   function setBatchLoading(isLoading, count = 0) {
     convertBatchBtn.disabled = isLoading;
     batchBtnSpinner.classList.toggle("hidden", !isLoading);
     batchBtnLabel.textContent = isLoading ? "Converting Batch..." : "Convert Batch";
     batchLoadingStatus.classList.toggle("hidden", !isLoading);
     if (isLoading) {
-      batchLoadingText.textContent = `Converting ${count} URL${count === 1 ? "" : "s"}... this may take a few seconds`;
+      updateBatchProgress(0, count, 0);
     }
   }
 
@@ -446,10 +769,252 @@
     }
   }
 
-  function renderBatchResults(data) {
-    currentBatchResults = data.results || [];
-    const summary = data.summary || {};
+  function createBatchResultRow(item, index) {
+    const isOk = item.status === "success";
+    const row = document.createElement("div");
+    row.className = "p-4 sm:px-6 transition-colors";
 
+    const topBar = document.createElement("div");
+    topBar.className = "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3";
+
+    const info = document.createElement("div");
+    info.className = "min-w-0 flex-1";
+
+    const titleLine = document.createElement("div");
+    titleLine.className = "flex flex-wrap items-center gap-2";
+
+    const badge = document.createElement("span");
+    badge.className = isOk
+      ? "inline-flex items-center rounded-full bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20"
+      : "inline-flex items-center rounded-full bg-rose-50 dark:bg-rose-950/60 px-2.5 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-600/20";
+    badge.textContent = isOk ? "Success" : "Failed";
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "text-sm font-semibold text-slate-900 dark:text-white truncate";
+    titleEl.textContent = isOk ? (item.title || item.url) : item.url;
+
+    titleLine.appendChild(badge);
+    titleLine.appendChild(titleEl);
+
+    const subLine = document.createElement("p");
+    subLine.className = isOk
+      ? "mt-1 text-xs text-slate-500 dark:text-slate-400 break-all"
+      : "mt-1 text-xs text-rose-600 dark:text-rose-400 break-words";
+    subLine.textContent = isOk ? (item.final_url || item.url) : (item.error || "Conversion failed");
+
+    info.appendChild(titleLine);
+    info.appendChild(subLine);
+
+    const rightControls = document.createElement("div");
+    rightControls.className = "flex items-center gap-3 shrink-0 self-start sm:self-center";
+
+    if (isOk) {
+      const metrics = document.createElement("div");
+      metrics.className = "text-left sm:text-right";
+      const tokEl = document.createElement("p");
+      tokEl.className = "text-xs font-semibold text-slate-900 dark:text-white tabular-nums";
+      tokEl.textContent = `${fmtInt(item.markdown_tokens)} tokens`;
+      const savedEl = document.createElement("p");
+      savedEl.className = "text-[11px] text-emerald-600 dark:text-emerald-400 tabular-nums";
+      savedEl.textContent = `-${fmtInt(item.tokens_saved)} (${item.savings_percent}%)`;
+      metrics.appendChild(tokEl);
+      metrics.appendChild(savedEl);
+      rightControls.appendChild(metrics);
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className =
+        "rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition";
+      toggleBtn.textContent = "Preview";
+      toggleBtn.setAttribute("aria-expanded", "false");
+      toggleBtn.setAttribute("data-preview-index", String(index));
+
+      const previewBox = document.createElement("div");
+      previewBox.className = "hidden mt-3";
+      const pre = document.createElement("pre");
+      pre.className =
+        "max-h-72 overflow-auto rounded-xl bg-slate-900 dark:bg-slate-950 text-slate-100 p-4 text-xs font-mono leading-relaxed whitespace-pre-wrap break-words border border-slate-800";
+      const code = document.createElement("code");
+      code.textContent = item.markdown || "";
+      pre.appendChild(code);
+      previewBox.appendChild(pre);
+
+      toggleBtn.addEventListener("click", () => {
+        const isHidden = previewBox.classList.toggle("hidden");
+        toggleBtn.textContent = isHidden ? "Preview" : "Hide Preview";
+        toggleBtn.setAttribute("aria-expanded", String(!isHidden));
+      });
+
+      rightControls.appendChild(toggleBtn);
+      topBar.appendChild(info);
+      topBar.appendChild(rightControls);
+      row.appendChild(topBar);
+      row.appendChild(previewBox);
+      batchRowRefs[index] = { tokEl, savedEl, codeEl: code };
+    } else {
+      topBar.appendChild(info);
+      row.appendChild(topBar);
+      batchRowRefs[index] = null;
+    }
+
+    return row;
+  }
+
+  function getFilteredBatchItem(origItem) {
+    if (origItem.status !== "success") {
+      return { ...origItem };
+    }
+    const stripImages = Boolean(batchStripImages.checked);
+    const stripLinks = Boolean(batchStripLinks.checked);
+    const bodyMd = stripMarkdown(origItem.markdown || "", { stripImages, stripLinks });
+    const includeFrontmatter = isPro && Boolean(batchIncludeFrontmatter.checked);
+    const displayMd = includeFrontmatter
+      ? `${buildPageFrontmatter({
+          title: origItem.title || origItem.url || "Page",
+          sourceUrl: origItem.final_url || origItem.url || "",
+          tokens: origItem.markdown_tokens || 0,
+        })}\n\n${bodyMd}`
+      : bodyMd;
+    return {
+      ...origItem,
+      markdown: displayMd,
+    };
+  }
+
+  async function applyBatchCleaning() {
+    if (!originalBatchResults.length) return;
+
+    const stripImages = Boolean(batchStripImages.checked);
+    const stripLinks = Boolean(batchStripLinks.checked);
+    const includeFrontmatter = isPro && Boolean(batchIncludeFrontmatter.checked);
+
+    const bodyItems = originalBatchResults.map((origItem) => {
+      if (origItem.status !== "success") return { ...origItem };
+      return {
+        ...origItem,
+        markdown: stripMarkdown(origItem.markdown || "", { stripImages, stripLinks }),
+      };
+    });
+
+    const seq = ++batchCountSeq;
+    if (!stripImages && !stripLinks && !includeFrontmatter && originalBatchSummary) {
+      currentBatchExportItems = bodyItems;
+      currentBatchResults = bodyItems.map((item, idx) => {
+        const ref = batchRowRefs[idx];
+        if (ref && item.status === "success") {
+          ref.codeEl.textContent = item.markdown || "";
+          ref.tokEl.textContent = `${fmtInt(item.markdown_tokens)} tokens`;
+          ref.savedEl.textContent = `-${fmtInt(item.tokens_saved)} (${item.savings_percent}%)`;
+        }
+        return item;
+      });
+      renderBatchSummary(originalBatchSummary);
+      return;
+    }
+
+    try {
+      if (stripImages || stripLinks) {
+        const bodyResp = await fetch("/api/count-tokens", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: bodyItems.map((r) => ({
+              text: r.markdown || "",
+              raw_html_tokens: r.raw_html_tokens || 0,
+              status: r.status || "success",
+            })),
+          }),
+        });
+        if (!bodyResp.ok || seq !== batchCountSeq) return;
+        const bodyData = await bodyResp.json();
+        if (seq !== batchCountSeq) return;
+
+        (bodyData.items || []).forEach((metrics, idx) => {
+          const item = bodyItems[idx];
+          if (!item || item.status !== "success") return;
+          item.markdown_tokens = metrics.markdown_tokens;
+          item.tokens_saved = metrics.tokens_saved;
+          item.savings_percent = metrics.savings_percent;
+          item.word_count = metrics.word_count;
+          item.char_count = metrics.char_count;
+        });
+
+        currentBatchExportItems = bodyItems;
+        if (!includeFrontmatter) {
+          currentBatchResults = bodyItems;
+          bodyItems.forEach((item, idx) => {
+            const ref = batchRowRefs[idx];
+            if (ref && item.status === "success") {
+              ref.codeEl.textContent = item.markdown || "";
+              ref.tokEl.textContent = `${fmtInt(item.markdown_tokens)} tokens`;
+              ref.savedEl.textContent = `-${fmtInt(item.tokens_saved)} (${item.savings_percent}%)`;
+            }
+          });
+          if (bodyData.summary && !batchSummaryCard.classList.contains("hidden")) {
+            renderBatchSummary(bodyData.summary);
+          }
+          return;
+        }
+      } else {
+        currentBatchExportItems = bodyItems;
+      }
+
+      // Apply per-page YAML frontmatter to preview items and recount full displayed tokens
+      currentBatchResults = bodyItems.map((item, idx) => {
+        if (item.status !== "success") return { ...item };
+        const displayMd = includeFrontmatter
+          ? `${buildPageFrontmatter({
+              title: item.title || item.url || "Page",
+              sourceUrl: item.final_url || item.url || "",
+              tokens: item.markdown_tokens || 0,
+            })}\n\n${item.markdown || ""}`
+          : item.markdown || "";
+        const ref = batchRowRefs[idx];
+        if (ref) {
+          ref.codeEl.textContent = displayMd;
+        }
+        return { ...item, markdown: displayMd };
+      });
+
+      const fullResp = await fetch("/api/count-tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: currentBatchResults.map((r) => ({
+            text: r.markdown || "",
+            raw_html_tokens: r.raw_html_tokens || 0,
+            status: r.status || "success",
+          })),
+        }),
+      });
+      if (!fullResp.ok || seq !== batchCountSeq) return;
+      const fullData = await fullResp.json();
+      if (seq !== batchCountSeq) return;
+
+      (fullData.items || []).forEach((metrics, idx) => {
+        const item = currentBatchResults[idx];
+        const ref = batchRowRefs[idx];
+        if (!item || item.status !== "success") return;
+        item.markdown_tokens = metrics.markdown_tokens;
+        item.tokens_saved = metrics.tokens_saved;
+        item.savings_percent = metrics.savings_percent;
+        item.word_count = metrics.word_count;
+        item.char_count = metrics.char_count;
+        if (ref) {
+          ref.tokEl.textContent = `${fmtInt(metrics.markdown_tokens)} tokens`;
+          ref.savedEl.textContent = `-${fmtInt(metrics.tokens_saved)} (${metrics.savings_percent}%)`;
+        }
+      });
+
+      if (fullData.summary && !batchSummaryCard.classList.contains("hidden")) {
+        renderBatchSummary(fullData.summary);
+      }
+    } catch {
+      // Keep filtered markdown in place even if background recount fails
+    }
+  }
+
+  function renderBatchSummary(summary) {
     batchStatSucceeded.textContent = fmtInt(summary.total_succeeded);
     batchStatFailed.textContent = `${fmtInt(summary.total_failed)} failed out of ${fmtInt(summary.total_urls)}`;
     batchStatTokens.textContent = fmtInt(summary.total_markdown_tokens);
@@ -465,125 +1030,132 @@
     copyCombinedBtn.disabled = !hasSucceeded;
     downloadCombinedBtn.disabled = !hasSucceeded;
     downloadZipBtn.disabled = !hasSucceeded;
-
-    batchResultsCount.textContent = `${currentBatchResults.length} URL${currentBatchResults.length === 1 ? "" : "s"}`;
-    batchResultsList.innerHTML = "";
-
-    currentBatchResults.forEach((item, index) => {
-      const isOk = item.status === "success";
-      const row = document.createElement("div");
-      row.className = "p-4 sm:px-6 transition-colors";
-
-      const topBar = document.createElement("div");
-      topBar.className = "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3";
-
-      const info = document.createElement("div");
-      info.className = "min-w-0 flex-1";
-
-      const titleLine = document.createElement("div");
-      titleLine.className = "flex flex-wrap items-center gap-2";
-
-      const badge = document.createElement("span");
-      badge.className = isOk
-        ? "inline-flex items-center rounded-full bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20"
-        : "inline-flex items-center rounded-full bg-rose-50 dark:bg-rose-950/60 px-2.5 py-0.5 text-xs font-semibold text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-600/20";
-      badge.textContent = isOk ? "Success" : "Failed";
-
-      const titleEl = document.createElement("span");
-      titleEl.className = "text-sm font-semibold text-slate-900 dark:text-white truncate";
-      titleEl.textContent = isOk ? (item.title || item.url) : item.url;
-
-      titleLine.appendChild(badge);
-      titleLine.appendChild(titleEl);
-
-      const subLine = document.createElement("p");
-      subLine.className = isOk
-        ? "mt-1 text-xs text-slate-500 dark:text-slate-400 break-all"
-        : "mt-1 text-xs text-rose-600 dark:text-rose-400 break-words";
-      subLine.textContent = isOk ? (item.final_url || item.url) : (item.error || "Conversion failed");
-
-      info.appendChild(titleLine);
-      info.appendChild(subLine);
-
-      const rightControls = document.createElement("div");
-      rightControls.className = "flex items-center gap-3 shrink-0 self-start sm:self-center";
-
-      if (isOk) {
-        const metrics = document.createElement("div");
-        metrics.className = "text-left sm:text-right";
-        metrics.innerHTML = `
-          <p class="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">${fmtInt(item.markdown_tokens)} tokens</p>
-          <p class="text-[11px] text-emerald-600 dark:text-emerald-400 tabular-nums">-${fmtInt(item.tokens_saved)} (${item.savings_percent}%)</p>
-        `;
-        rightControls.appendChild(metrics);
-
-        const toggleBtn = document.createElement("button");
-        toggleBtn.type = "button";
-        toggleBtn.className =
-          "rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition";
-        toggleBtn.textContent = "Preview";
-        toggleBtn.setAttribute("aria-expanded", "false");
-        toggleBtn.setAttribute("data-preview-index", String(index));
-
-        const previewBox = document.createElement("div");
-        previewBox.className = "hidden mt-3";
-        const pre = document.createElement("pre");
-        pre.className =
-          "max-h-72 overflow-auto rounded-xl bg-slate-900 dark:bg-slate-950 text-slate-100 p-4 text-xs font-mono leading-relaxed whitespace-pre-wrap break-words border border-slate-800";
-        const code = document.createElement("code");
-        code.textContent = item.markdown || "";
-        pre.appendChild(code);
-        previewBox.appendChild(pre);
-
-        toggleBtn.addEventListener("click", () => {
-          const isHidden = previewBox.classList.toggle("hidden");
-          toggleBtn.textContent = isHidden ? "Preview" : "Hide Preview";
-          toggleBtn.setAttribute("aria-expanded", String(!isHidden));
-        });
-
-        rightControls.appendChild(toggleBtn);
-        topBar.appendChild(info);
-        topBar.appendChild(rightControls);
-        row.appendChild(topBar);
-        row.appendChild(previewBox);
-      } else {
-        topBar.appendChild(info);
-        row.appendChild(topBar);
-      }
-
-      batchResultsList.appendChild(row);
-    });
-
-    batchResultsSection.classList.remove("hidden");
+    batchRagBtn.disabled = !hasSucceeded;
+    batchSummaryCard.classList.remove("hidden");
   }
 
-  async function runBatchConversion() {
+  function processSseFrame(frame, totalUrls) {
+    const lines = frame.split(/\r?\n/);
+    const dataLines = [];
+    for (const line of lines) {
+      if (!line || line.startsWith(":")) continue;
+      if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    if (!dataLines.length) return;
+
+    const payload = JSON.parse(dataLines.join("\n"));
+    if (payload.type === "progress" && payload.result) {
+      const origItem = payload.result;
+      const idx = originalBatchResults.length;
+      originalBatchResults.push(origItem);
+      const bodyItem = origItem.status === "success"
+        ? {
+            ...origItem,
+            markdown: stripMarkdown(origItem.markdown || "", {
+              stripImages: Boolean(batchStripImages.checked),
+              stripLinks: Boolean(batchStripLinks.checked),
+            }),
+          }
+        : { ...origItem };
+      currentBatchExportItems.push(bodyItem);
+      const filteredItem = getFilteredBatchItem(origItem);
+      currentBatchResults.push(filteredItem);
+      batchResultsList.appendChild(createBatchResultRow(filteredItem, idx));
+      batchResultsCount.textContent = `${payload.completed_count} / ${payload.total_count} completed`;
+      updateBatchProgress(payload.completed_count, payload.total_count, payload.percent);
+    } else if (payload.type === "complete" && payload.summary) {
+      originalBatchSummary = payload.summary;
+      updateBatchProgress(payload.completed_count, payload.total_count || totalUrls, 100);
+      batchResultsCount.textContent = `${payload.total_count || totalUrls} URL${(payload.total_count || totalUrls) === 1 ? "" : "s"}`;
+      renderBatchSummary(payload.summary);
+      if (batchStripImages.checked || batchStripLinks.checked || (isPro && batchIncludeFrontmatter.checked)) {
+        applyBatchCleaning();
+      }
+    }
+  }
+
+  async function runBatchConversion({ limitToFree = false } = {}) {
     hideBatchError();
-    const urls = parseTextareaUrls();
+    let urls = parseTextareaUrls();
     if (!urls.length) {
       showBatchError("Please enter at least one URL (or load URLs from a sitemap) before converting.");
       return;
     }
-    if (urls.length > MAX_BATCH_URLS) {
-      showBatchError(`You entered ${urls.length} URLs. Please keep the batch to ${MAX_BATCH_URLS} URLs or fewer.`);
+
+    if (limitToFree) {
+      urls = urls.slice(0, FREE_BATCH_LIMIT);
+    } else if (!isPro && urls.length > FREE_BATCH_LIMIT) {
+      showBatchError(
+        `Free plan converts up to ${FREE_BATCH_LIMIT} URLs per batch (you have ${urls.length}). Click "Convert First 5 URLs (Free)" or "Unlock 50-URL Pro Mode" above.`
+      );
+      return;
+    } else if (urls.length > PRO_BATCH_LIMIT) {
+      showBatchError(`You entered ${urls.length} URLs. Please keep the batch to ${PRO_BATCH_LIMIT} URLs or fewer.`);
       return;
     }
 
+    originalBatchResults = [];
+    originalBatchSummary = null;
+    currentBatchExportItems = [];
+    currentBatchResults = [];
+    batchRowRefs = [];
+    batchResultsList.innerHTML = "";
+    batchSummaryCard.classList.add("hidden");
+    copyCombinedBtn.disabled = true;
+    downloadCombinedBtn.disabled = true;
+    downloadZipBtn.disabled = true;
+    batchRagBtn.disabled = true;
+    batchResultsCount.textContent = `0 / ${urls.length} completed`;
+    batchResultsSection.classList.remove("hidden");
+
     setBatchLoading(true, urls.length);
     try {
-      const resp = await fetch("/api/batch/convert", {
+      const headers = { "Content-Type": "application/json" };
+      if (isPro && proAccessKey) {
+        headers["X-Pro-Key"] = proAccessKey;
+      }
+
+      const resp = await fetch("/api/batch/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ urls }),
       });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
+
+      if (!resp.ok || !resp.body) {
+        const data = await resp.json().catch(() => ({}));
         showBatchError(data.error || `Batch conversion failed (HTTP ${resp.status}).`);
         return;
       }
-      renderBatchResults(data);
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() || "";
+        for (const frame of frames) {
+          if (frame.trim()) {
+            processSseFrame(frame, urls.length);
+          }
+        }
+      }
+
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const frame of buffer.split(/\r?\n\r?\n/)) {
+          if (frame.trim()) {
+            processSseFrame(frame, urls.length);
+          }
+        }
+      }
     } catch {
-      showBatchError("Could not reach the local backend server during batch conversion.");
+      showBatchError("Lost connection to the local backend server during batch streaming.");
     } finally {
       setBatchLoading(false);
     }
@@ -648,13 +1220,168 @@
     runBatchConversion();
   });
 
-  convertBatchBtn.addEventListener("click", runBatchConversion);
+  convertBatchBtn.addEventListener("click", () => runBatchConversion());
+  convertFirst5Btn.addEventListener("click", () => runBatchConversion({ limitToFree: true }));
+  batchStripImages.addEventListener("change", applyBatchCleaning);
+  batchStripLinks.addEventListener("change", applyBatchCleaning);
+  batchIncludeFrontmatter.addEventListener("click", guardProFrontmatterClick);
+  batchIncludeFrontmatter.addEventListener("change", () => {
+    if (!isPro) {
+      batchIncludeFrontmatter.checked = false;
+      openProModal();
+      return;
+    }
+    applyBatchCleaning();
+  });
+  unlockProBtn.addEventListener("click", openProModal);
+  proHeaderBadge.addEventListener("click", openProModal);
+  closeProModalBtn.addEventListener("click", closeProModal);
+
+  proModal.addEventListener("click", (event) => {
+    if (event.target === proModal) closeProModal();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (!proModal.classList.contains("hidden")) closeProModal();
+      if (!ragModal.classList.contains("hidden")) closeRagModal();
+    }
+  });
+
+  function openRagModal(mode) {
+    if (!isPro) {
+      openProModal();
+      return;
+    }
+    ragExportMode = mode;
+    ragExportError.classList.add("hidden");
+    ragExportError.textContent = "";
+    ragModal.classList.remove("hidden");
+  }
+
+  function closeRagModal() {
+    ragModal.classList.add("hidden");
+  }
+
+  singleRagBtn.addEventListener("click", () => {
+    if (!originalSingleMarkdown) return;
+    openRagModal("single");
+  });
+
+  batchRagBtn.addEventListener("click", () => {
+    if (!currentBatchResults.length) return;
+    openRagModal("batch");
+  });
+
+  closeRagModalBtn.addEventListener("click", closeRagModal);
+  cancelRagBtn.addEventListener("click", closeRagModal);
+  ragModal.addEventListener("click", (event) => {
+    if (event.target === ragModal) closeRagModal();
+  });
+
+  ragExportForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    ragExportError.classList.add("hidden");
+    ragExportError.textContent = "";
+
+    let pages = [];
+    if (ragExportMode === "single") {
+      const bodyMd = stripMarkdown(originalSingleMarkdown, {
+        stripImages: Boolean(singleStripImages.checked),
+        stripLinks: Boolean(singleStripLinks.checked),
+      });
+      if (bodyMd) {
+        pages = [{ url: originalSingleUrl, title: currentTitle, markdown: bodyMd }];
+      }
+    } else {
+      const sourceItems = currentBatchExportItems.length ? currentBatchExportItems : currentBatchResults;
+      pages = sourceItems
+        .filter((item) => item.status === "success" && item.markdown)
+        .map((item) => ({
+          url: item.final_url || item.url || "",
+          title: item.title || item.url || "",
+          markdown: item.markdown || "",
+        }));
+    }
+
+    if (!pages.length) {
+      ragExportError.textContent = "No converted Markdown pages available to export.";
+      ragExportError.classList.remove("hidden");
+      return;
+    }
+
+    ragDownloadBtn.disabled = true;
+    ragDownloadBtn.textContent = "Chunking...";
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (isPro && proAccessKey) {
+        headers["X-Pro-Key"] = proAccessKey;
+      }
+      const resp = await fetch("/api/export/rag-jsonl", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          pages,
+          max_tokens: Number(ragMaxTokens.value),
+          overlap_tokens: Number(ragOverlapTokens.value),
+        }),
+      });
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        ragExportError.textContent = data.error || `RAG export failed (HTTP ${resp.status}).`;
+        ragExportError.classList.remove("hidden");
+        return;
+      }
+      const blob = await resp.blob();
+      triggerBlobDownload(blob, "rag-chunks.jsonl");
+      closeRagModal();
+    } catch {
+      ragExportError.textContent = "Could not reach the backend server for RAG JSONL export.";
+      ragExportError.classList.remove("hidden");
+    } finally {
+      ragDownloadBtn.disabled = false;
+      ragDownloadBtn.textContent = "Download .jsonl";
+    }
+  });
+
+  proKeyForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    activateProBtn.disabled = true;
+    activateProBtn.textContent = "Checking...";
+    const ok = await verifyProKey(proKeyInput.value, { silent: false });
+    activateProBtn.disabled = false;
+    activateProBtn.textContent = "Activate";
+    if (ok) {
+      hideBatchError();
+      closeProModal();
+    }
+  });
+
+  deactivateProBtn.addEventListener("click", () => {
+    localStorage.removeItem(PRO_KEY_STORAGE);
+    proAccessKey = "";
+    isPro = false;
+    singleIncludeFrontmatter.checked = false;
+    batchIncludeFrontmatter.checked = false;
+    syncProUI();
+    applySingleCleaning();
+    applyBatchCleaning();
+    closeProModal();
+  });
 
   async function fetchBatchExport(endpoint) {
+    const includeFrontmatter = isPro && Boolean(batchIncludeFrontmatter.checked);
+    const headers = { "Content-Type": "application/json" };
+    if (isPro && proAccessKey) {
+      headers["X-Pro-Key"] = proAccessKey;
+    }
     const resp = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ results: currentBatchResults }),
+      headers,
+      body: JSON.stringify({
+        results: currentBatchExportItems.length ? currentBatchExportItems : currentBatchResults,
+        include_frontmatter: includeFrontmatter,
+      }),
     });
     if (!resp.ok) {
       const data = await resp.json().catch(() => ({}));
@@ -704,5 +1431,8 @@
     }
   });
 
-  updateBatchCounter();
+  syncProUI();
+  if (proAccessKey) {
+    verifyProKey(proAccessKey, { silent: true });
+  }
 })();
