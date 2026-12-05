@@ -232,45 +232,32 @@
   function stripMarkdownSegment(text, stripImages, stripLinks) {
     let out = text;
 
-    // 1. Always process "Strip all images" BEFORE "Strip all links"
+    // 1. Always process "Strip all images" BEFORE "Strip all links" using linear-time negated classes
     if (stripImages) {
       // Linked images: [![alt](img-url)](link-url) -> ""
-      out = out.replace(
-        /\[!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
-        ""
-      );
-      // Standard images: ![alt](img-url) or ![alt](img-url "title") -> ""
-      out = out.replace(
-        /!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
-        ""
-      );
+      out = out.replace(/\[!\[[^\]]*\]\([^)\n]*\)\]\([^)\n]*\)/g, "");
+      // Standard images: ![alt](img-url) -> ""
+      out = out.replace(/!\[[^\]]*\]\([^)\n]*\)/g, "");
       // Reference-style images: ![alt][ref] -> ""
-      out = out.replace(/!\[(?:[^\]\\]|\\.)*\]\[[^\]]*\]/g, "");
+      out = out.replace(/!\[[^\]]*\]\[[^\]]*\]/g, "");
     }
 
     // 2. Process "Strip all links" after images
     if (stripLinks) {
       // If images were kept, unwrap linked images [![alt](img-url)](link-url) -> ![alt](img-url)
       if (!stripImages) {
-        out = out.replace(
-          /\[(!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\))\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
-          "$1"
-        );
+        out = out.replace(/\[(!\[[^\]]*\]\([^)\n]*\))\]\([^)\n]*\)/g, "$1");
       }
-      // Standard Markdown links: [visible text](url) -> visible text (supports 1-level nested brackets, skips ![alt](url))
-      out = out.replace(
-        /(?<!!)\[((?:[^\[\]\\]|\\.|\[[^\[\]]*\])+)\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
-        "$1"
-      );
+      // Standard Markdown links: [visible text](url) -> visible text
+      out = out.replace(/(?<!!)\[([^\]]+)\]\([^)\n]*\)/g, "$1");
       // Empty-text links: [](url) -> ""
-      out = out.replace(
-        /(?<!!)\[\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:"[^"]*"|'[^']*'))?\)/g,
-        ""
-      );
+      out = out.replace(/(?<!!)\[\]\([^)\n]*\)/g, "");
       // Reference-style links: [visible text][ref] -> visible text
-      out = out.replace(/(?<!!)\[((?:[^\]\\]|\\.)+)\]\[[^\]]*\]/g, "$1");
+      out = out.replace(/(?<!!)\[([^\]]+)\]\[[^\]]*\]/g, "$1");
+      // Leftover reference-style link definitions: [ref]: https://...
+      out = out.replace(/^\[[^\]]+\]:[ \t]*https?:\/\/[^\n]*$/gim, "");
       // Angle-bracket autolinks: <https://...> -> ""
-      out = out.replace(/<https?:\/\/[^>\s]+>/gi, "");
+      out = out.replace(/<https?:\/\/[^>\n\s]+>/gi, "");
     }
 
     return out;
@@ -282,10 +269,41 @@
       return raw;
     }
 
-    const parts = raw.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
-    const cleaned = parts
-      .map((part, idx) => (idx % 2 === 1 ? part : stripMarkdownSegment(part, stripImages, stripLinks)))
-      .join("");
+    // Split around fenced code blocks in a single linear pass (avoids lazy regex backtracking)
+    const lines = raw.split("\n");
+    const chunks = [];
+    let buffer = [];
+    let fenceChar = "";
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      const trimmed = line.trimStart();
+      const startsBacktick = trimmed.startsWith("```");
+      const startsTilde = trimmed.startsWith("~~~");
+
+      if (!fenceChar && (startsBacktick || startsTilde)) {
+        if (buffer.length) {
+          chunks.push({ isCode: false, text: buffer.join("\n") });
+          buffer = [];
+        }
+        fenceChar = startsBacktick ? "```" : "~~~";
+        buffer.push(line);
+      } else if (fenceChar && trimmed.startsWith(fenceChar)) {
+        buffer.push(line);
+        chunks.push({ isCode: true, text: buffer.join("\n") });
+        buffer = [];
+        fenceChar = "";
+      } else {
+        buffer.push(line);
+      }
+    }
+    if (buffer.length) {
+      chunks.push({ isCode: Boolean(fenceChar), text: buffer.join("\n") });
+    }
+
+    const cleaned = chunks
+      .map((chunk) => (chunk.isCode ? chunk.text : stripMarkdownSegment(chunk.text, stripImages, stripLinks)))
+      .join("\n");
 
     return cleaned
       .replace(/[ \t]+$/gm, "")
@@ -1228,7 +1246,6 @@
       pre.className =
         "max-h-72 overflow-auto rounded-xl bg-slate-900 dark:bg-slate-950 text-slate-100 p-4 text-xs font-mono leading-relaxed whitespace-pre-wrap break-words border border-slate-800";
       const code = document.createElement("code");
-      code.textContent = item.markdown || "";
       pre.appendChild(code);
       previewBox.appendChild(pre);
 
@@ -1236,6 +1253,10 @@
         const isHidden = previewBox.classList.toggle("hidden");
         toggleBtn.textContent = isHidden ? "Preview" : "Hide Preview";
         toggleBtn.setAttribute("aria-expanded", String(!isHidden));
+        if (!isHidden) {
+          const latestItem = currentBatchResults[index] || (originalBatchResults[index] && getFilteredBatchItem(originalBatchResults[index]));
+          code.textContent = latestItem ? (latestItem.markdown || "") : (item.markdown || "");
+        }
       });
 
       rightControls.appendChild(toggleBtn);
@@ -1243,7 +1264,7 @@
       topBar.appendChild(rightControls);
       row.appendChild(topBar);
       row.appendChild(previewBox);
-      batchRowRefs[index] = { tokEl, savedEl, codeEl: code };
+      batchRowRefs[index] = { tokEl, savedEl, codeEl: code, previewBox };
     } else {
       topBar.appendChild(info);
       row.appendChild(topBar);
@@ -1274,36 +1295,80 @@
     };
   }
 
+  let batchCleaningDebounceTimer = null;
+
+  function updateExpandedBatchPreview(ref, markdownText) {
+    if (ref && ref.previewBox && !ref.previewBox.classList.contains("hidden")) {
+      ref.codeEl.textContent = markdownText || "";
+    }
+  }
+
+  function scheduleBatchCleaning() {
+    if (batchCleaningDebounceTimer) {
+      clearTimeout(batchCleaningDebounceTimer);
+    }
+    batchCleaningDebounceTimer = setTimeout(() => {
+      batchCleaningDebounceTimer = null;
+      applyBatchCleaning();
+    }, 150);
+  }
+
+  async function flushPendingBatchCleaning() {
+    if (batchCleaningDebounceTimer) {
+      clearTimeout(batchCleaningDebounceTimer);
+      batchCleaningDebounceTimer = null;
+      await applyBatchCleaning();
+    }
+  }
+
+  async function mapInChunks(items, chunkSize, seq, fn) {
+    const out = new Array(items.length);
+    for (let start = 0; start < items.length; start += chunkSize) {
+      if (seq !== batchCountSeq) return null;
+      const end = Math.min(items.length, start + chunkSize);
+      for (let i = start; i < end; i += 1) {
+        out[i] = fn(items[i], i);
+      }
+      if (end < items.length) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    }
+    return seq === batchCountSeq ? out : null;
+  }
+
   async function applyBatchCleaning() {
     if (!originalBatchResults.length) return;
 
     const stripImages = Boolean(batchStripImages.checked);
     const stripLinks = Boolean(batchStripLinks.checked);
     const includeFrontmatter = Boolean(batchIncludeFrontmatter.checked);
+    const seq = ++batchCountSeq;
 
-    const bodyItems = originalBatchResults.map((origItem) => {
+    if (!stripImages && !stripLinks && !includeFrontmatter && originalBatchSummary) {
+      const restored = originalBatchResults.map((origItem, idx) => {
+        const copy = { ...origItem };
+        const ref = batchRowRefs[idx];
+        if (ref && copy.status === "success") {
+          updateExpandedBatchPreview(ref, copy.markdown || "");
+          ref.tokEl.textContent = `${fmtInt(copy.markdown_tokens)} tokens`;
+          ref.savedEl.textContent = `-${fmtInt(copy.tokens_saved)} (${copy.savings_percent}%)`;
+        }
+        return copy;
+      });
+      currentBatchExportItems = restored;
+      currentBatchResults = restored;
+      renderBatchSummary(originalBatchSummary);
+      return;
+    }
+
+    const bodyItems = await mapInChunks(originalBatchResults, 10, seq, (origItem) => {
       if (origItem.status !== "success") return { ...origItem };
       return {
         ...origItem,
         markdown: stripMarkdown(origItem.markdown || "", { stripImages, stripLinks }),
       };
     });
-
-    const seq = ++batchCountSeq;
-    if (!stripImages && !stripLinks && !includeFrontmatter && originalBatchSummary) {
-      currentBatchExportItems = bodyItems;
-      currentBatchResults = bodyItems.map((item, idx) => {
-        const ref = batchRowRefs[idx];
-        if (ref && item.status === "success") {
-          ref.codeEl.textContent = item.markdown || "";
-          ref.tokEl.textContent = `${fmtInt(item.markdown_tokens)} tokens`;
-          ref.savedEl.textContent = `-${fmtInt(item.tokens_saved)} (${item.savings_percent}%)`;
-        }
-        return item;
-      });
-      renderBatchSummary(originalBatchSummary);
-      return;
-    }
+    if (!bodyItems || seq !== batchCountSeq) return;
 
     try {
       if (stripImages || stripLinks) {
@@ -1338,7 +1403,7 @@
           bodyItems.forEach((item, idx) => {
             const ref = batchRowRefs[idx];
             if (ref && item.status === "success") {
-              ref.codeEl.textContent = item.markdown || "";
+              updateExpandedBatchPreview(ref, item.markdown || "");
               ref.tokEl.textContent = `${fmtInt(item.markdown_tokens)} tokens`;
               ref.savedEl.textContent = `-${fmtInt(item.tokens_saved)} (${item.savings_percent}%)`;
             }
@@ -1352,8 +1417,8 @@
         currentBatchExportItems = bodyItems;
       }
 
-      // Apply per-page YAML frontmatter to preview items and recount full displayed tokens
-      currentBatchResults = bodyItems.map((item, idx) => {
+      // Apply per-page YAML frontmatter in chunks and only update DOM text for expanded cards
+      const displayItems = await mapInChunks(bodyItems, 10, seq, (item, idx) => {
         if (item.status !== "success") return { ...item };
         const displayMd = includeFrontmatter
           ? `${buildPageFrontmatter({
@@ -1364,10 +1429,12 @@
           : item.markdown || "";
         const ref = batchRowRefs[idx];
         if (ref) {
-          ref.codeEl.textContent = displayMd;
+          updateExpandedBatchPreview(ref, displayMd);
         }
         return { ...item, markdown: displayMd };
       });
+      if (!displayItems || seq !== batchCountSeq) return;
+      currentBatchResults = displayItems;
 
       const fullResp = await fetch("/api/count-tokens", {
         method: "POST",
@@ -1731,9 +1798,9 @@
   });
 
   convertBatchBtn.addEventListener("click", () => runBatchConversion());
-  batchStripImages.addEventListener("change", applyBatchCleaning);
-  batchStripLinks.addEventListener("change", applyBatchCleaning);
-  batchIncludeFrontmatter.addEventListener("change", applyBatchCleaning);
+  batchStripImages.addEventListener("change", scheduleBatchCleaning);
+  batchStripLinks.addEventListener("change", scheduleBatchCleaning);
+  batchIncludeFrontmatter.addEventListener("change", scheduleBatchCleaning);
 
   closeEmailGateModalBtn.addEventListener("click", () => closeEmailGateModal({ clearPending: true }));
   emailGateModal.addEventListener("click", (event) => {
@@ -1933,6 +2000,10 @@
     ragExportError.classList.add("hidden");
     ragExportError.textContent = "";
 
+    if (ragExportMode !== "single") {
+      await flushPendingBatchCleaning();
+    }
+
     let pages = [];
     if (ragExportMode === "single") {
       const bodyMd = stripMarkdown(originalSingleMarkdown, {
@@ -2046,6 +2117,7 @@
   });
 
   async function fetchBatchExport(endpoint) {
+    await flushPendingBatchCleaning();
     const includeFrontmatter = Boolean(batchIncludeFrontmatter.checked);
     const resp = await fetch(endpoint, {
       method: "POST",
