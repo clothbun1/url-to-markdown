@@ -952,6 +952,8 @@
   const downloadCombinedBtn = document.getElementById("download-combined-btn");
   const downloadZipBtn = document.getElementById("download-zip-btn");
   const batchRagBtn = document.getElementById("batch-rag-btn");
+  const retryFailedBtn = document.getElementById("retry-failed-btn");
+  const retryFailedLabel = document.getElementById("retry-failed-label");
   const batchResultsCount = document.getElementById("batch-results-count");
   const batchResultsList = document.getElementById("batch-results-list");
 
@@ -974,6 +976,7 @@
   let currentBatchSucceeded = 0;
   let currentBatchSavingsPct = 0;
   let batchCopyTimeout = null;
+  let isRetryingFailed = false;
   let pendingExportAction = null;
   let emailGateSource = "url-to-markdown-bulk-export";
   let emailSuccessCloseTimer = null;
@@ -1404,6 +1407,48 @@
     }
   }
 
+  function syncRetryFailedButton() {
+    if (!retryFailedBtn || !retryFailedLabel) return;
+    const failedCount = originalBatchResults.filter((item) => item && item.status !== "success").length;
+    if (isRetryingFailed) {
+      retryFailedBtn.classList.remove("hidden");
+      retryFailedBtn.disabled = true;
+      return;
+    }
+    if (failedCount === 0) {
+      retryFailedBtn.classList.add("hidden");
+      retryFailedBtn.disabled = false;
+      retryFailedLabel.textContent = "Retry Failed (0)";
+      return;
+    }
+    retryFailedBtn.classList.remove("hidden");
+    retryFailedBtn.disabled = false;
+    retryFailedLabel.textContent = `Retry Failed (${failedCount})`;
+  }
+
+  function computeLocalBatchSummary(results) {
+    const succeeded = results.filter((r) => r && r.status === "success");
+    const failed = results.filter((r) => !r || r.status !== "success");
+    const totalMdTokens = succeeded.reduce((sum, r) => sum + (Number(r.markdown_tokens) || 0), 0);
+    const totalRawTokens = succeeded.reduce((sum, r) => sum + (Number(r.raw_html_tokens) || 0), 0);
+    const totalTokensSaved = Math.max(0, totalRawTokens - totalMdTokens);
+    const savingsPercent =
+      totalRawTokens > 0 ? Math.round((totalTokensSaved / totalRawTokens) * 1000) / 10 : 0;
+
+    return {
+      total_urls: results.length,
+      total_succeeded: succeeded.length,
+      total_failed: failed.length,
+      total_markdown_tokens: totalMdTokens,
+      total_raw_html_tokens: totalRawTokens,
+      total_tokens_saved: totalTokensSaved,
+      savings_percent: savingsPercent,
+      total_word_count: succeeded.reduce((sum, r) => sum + (Number(r.word_count) || 0), 0),
+      total_char_count: succeeded.reduce((sum, r) => sum + (Number(r.char_count) || 0), 0),
+      estimated_costs: buildEstimatedCosts(totalMdTokens, totalRawTokens),
+    };
+  }
+
   function renderBatchSummary(summary) {
     currentBatchSucceeded = summary.total_succeeded || 0;
     currentBatchSavingsPct = summary.savings_percent || 0;
@@ -1425,21 +1470,59 @@
     downloadCombinedBtn.disabled = !hasSucceeded;
     downloadZipBtn.disabled = !hasSucceeded;
     batchRagBtn.disabled = !hasSucceeded;
+    syncRetryFailedButton();
     batchSummaryCard.classList.remove("hidden");
   }
 
-  function processSseFrame(frame, totalUrls) {
-    const lines = frame.split(/\r?\n/);
-    const dataLines = [];
-    for (const line of lines) {
-      if (!line || line.startsWith(":")) continue;
-      if (line.startsWith("data:")) {
-        dataLines.push(line.slice(5).trimStart());
+  async function streamBatchRequests(urls, onFrame) {
+    const resp = await fetch("/api/batch/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls }),
+    });
+
+    if (!resp.ok || !resp.body) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data.error || `Batch conversion failed (HTTP ${resp.status}).`);
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    const handleFrame = (frameText) => {
+      const lines = frameText.split(/\r?\n/);
+      const dataLines = [];
+      for (const line of lines) {
+        if (!line || line.startsWith(":")) continue;
+        if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+      if (!dataLines.length) return;
+      onFrame(JSON.parse(dataLines.join("\n")));
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() || "";
+      for (const frame of frames) {
+        if (frame.trim()) handleFrame(frame);
       }
     }
-    if (!dataLines.length) return;
 
-    const payload = JSON.parse(dataLines.join("\n"));
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const frame of buffer.split(/\r?\n\r?\n/)) {
+        if (frame.trim()) handleFrame(frame);
+      }
+    }
+  }
+
+  function processSsePayload(payload, totalUrls) {
     if (payload.type === "progress" && payload.result) {
       const origItem = payload.result;
       const idx = originalBatchResults.length;
@@ -1471,6 +1554,7 @@
   }
 
   async function runBatchConversion() {
+    if (isRetryingFailed) return;
     hideBatchError();
     const urls = parseTextareaUrls();
     if (!urls.length) {
@@ -1490,6 +1574,7 @@
     batchRowRefs = [];
     batchResultsList.innerHTML = "";
     batchSummaryCard.classList.add("hidden");
+    if (retryFailedBtn) retryFailedBtn.classList.add("hidden");
     copyCombinedBtn.disabled = true;
     downloadCombinedBtn.disabled = true;
     downloadZipBtn.disabled = true;
@@ -1499,48 +1584,91 @@
 
     setBatchLoading(true, urls.length);
     try {
-      const resp = await fetch("/api/batch/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ urls }),
-      });
-
-      if (!resp.ok || !resp.body) {
-        const data = await resp.json().catch(() => ({}));
-        showBatchError(data.error || `Batch conversion failed (HTTP ${resp.status}).`);
-        return;
-      }
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split(/\r?\n\r?\n/);
-        buffer = frames.pop() || "";
-        for (const frame of frames) {
-          if (frame.trim()) {
-            processSseFrame(frame, urls.length);
-          }
-        }
-      }
-
-      buffer += decoder.decode();
-      if (buffer.trim()) {
-        for (const frame of buffer.split(/\r?\n\r?\n/)) {
-          if (frame.trim()) {
-            processSseFrame(frame, urls.length);
-          }
-        }
-      }
-    } catch {
-      showBatchError("Lost connection to the local backend server during batch streaming.");
+      await streamBatchRequests(urls, (payload) => processSsePayload(payload, urls.length));
+    } catch (err) {
+      showBatchError(err?.message || "Lost connection to the local backend server during batch streaming.");
     } finally {
       setBatchLoading(false);
     }
+  }
+
+  async function retryFailedBatchUrls() {
+    if (isRetryingFailed) return;
+    const failedEntries = [];
+    originalBatchResults.forEach((item, idx) => {
+      if (item && item.status !== "success" && item.url) {
+        failedEntries.push({ index: idx, url: item.url });
+      }
+    });
+    if (!failedEntries.length) {
+      syncRetryFailedButton();
+      return;
+    }
+
+    hideBatchError();
+    isRetryingFailed = true;
+    retryFailedBtn.disabled = true;
+    retryFailedLabel.textContent = `Retrying ${failedEntries.length} URLs...`;
+    const failedUrls = failedEntries.map((entry) => entry.url);
+
+    setBatchLoading(true, failedUrls.length);
+    try {
+      await streamBatchRequests(failedUrls, (payload) => {
+        if (payload.type === "progress" && payload.result) {
+          const entry = failedEntries[payload.index];
+          const targetIndex = entry ? entry.index : -1;
+          const origItem = payload.result;
+
+          if (targetIndex >= 0 && targetIndex < originalBatchResults.length) {
+            originalBatchResults[targetIndex] = origItem;
+            const bodyItem =
+              origItem.status === "success"
+                ? {
+                    ...origItem,
+                    markdown: stripMarkdown(origItem.markdown || "", {
+                      stripImages: Boolean(batchStripImages.checked),
+                      stripLinks: Boolean(batchStripLinks.checked),
+                    }),
+                  }
+                : { ...origItem };
+            currentBatchExportItems[targetIndex] = bodyItem;
+
+            const filteredItem = getFilteredBatchItem(origItem);
+            currentBatchResults[targetIndex] = filteredItem;
+
+            const newRow = createBatchResultRow(filteredItem, targetIndex);
+            const oldRow = batchResultsList.children[targetIndex];
+            if (oldRow) {
+              batchResultsList.replaceChild(newRow, oldRow);
+            }
+          }
+
+          originalBatchSummary = computeLocalBatchSummary(originalBatchResults);
+          const hasCleaning =
+            batchStripImages.checked || batchStripLinks.checked || batchIncludeFrontmatter.checked;
+          renderBatchSummary(
+            hasCleaning ? computeLocalBatchSummary(currentBatchResults) : originalBatchSummary
+          );
+          updateBatchProgress(payload.completed_count, payload.total_count, payload.percent);
+        } else if (payload.type === "complete") {
+          updateBatchProgress(payload.completed_count, payload.total_count || failedUrls.length, 100);
+        }
+      });
+
+      if (batchStripImages.checked || batchStripLinks.checked || batchIncludeFrontmatter.checked) {
+        await applyBatchCleaning();
+      }
+    } catch (err) {
+      showBatchError(err?.message || "Lost connection while retrying failed URLs.");
+    } finally {
+      isRetryingFailed = false;
+      setBatchLoading(false);
+      syncRetryFailedButton();
+    }
+  }
+
+  if (retryFailedBtn) {
+    retryFailedBtn.addEventListener("click", retryFailedBatchUrls);
   }
 
   batchUrlsInput.addEventListener("input", updateBatchCounter);
