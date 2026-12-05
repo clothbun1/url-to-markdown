@@ -104,18 +104,6 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
-          <button
-            id="pro-header-badge"
-            type="button"
-            title="Pro Mode Active — click to manage key"
-            class="hidden inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-3 py-1.5 text-xs font-bold tracking-wide text-white shadow-sm hover:opacity-95 transition"
-          >
-            <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd" d="M10.868 2.884c-.321-.772-1.415-.772-1.736 0l-1.83 4.401-4.753.381c-.833.067-1.171 1.107-.536 1.651l3.62 3.102-1.106 4.637c-.194.813.691 1.456 1.405 1.02L10 15.591l4.069 2.485c.713.436 1.598-.207 1.404-1.02l-1.106-4.637 3.62-3.102c.635-.544.297-1.584-.536-1.65l-4.752-.382-1.831-4.401z" clip-rule="evenodd" />
-            </svg>
-            PRO
-          </button>
-
           <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20 dark:ring-emerald-500/30">
             <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
             Local FastAPI Server
@@ -232,25 +220,7 @@
               <path d="M5 4a2 2 0 012-2h6a2 2 0 012 2v14l-5-2.5L5 18V4z" />
             </svg>
             <span>Instant Bookmarklet</span>
-            <span class="inline-flex items-center rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-white leading-none">PRO</span>
           </button>
-        </div>
-
-        <!-- Pro Notice for ?url= Query Parameter (Free users) -->
-        <div id="url-param-pro-notice" class="hidden mt-4 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/90 dark:bg-amber-950/40 p-3.5 text-xs sm:text-sm text-amber-900 dark:text-amber-100" role="status">
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <p>
-              Instant 1-click auto-conversion via <code class="font-mono font-semibold">?url=</code> and Browser Bookmarklet is a Pro feature. Activate a Pro Key to enable it, or click <strong>Convert</strong> manually.
-            </p>
-            <div class="flex items-center gap-2 shrink-0">
-              <button id="notice-unlock-pro-btn" type="button" class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 shadow-sm transition whitespace-nowrap">
-                Unlock Pro
-              </button>
-              <button id="dismiss-url-notice" type="button" class="text-amber-700 dark:text-amber-300 hover:underline text-xs font-medium">
-                Dismiss
-              </button>
-            </div>
-          </div>
         </div>
 
         <!-- Loading Status Indicator -->
@@ -366,7 +336,6 @@
             <label for="single-include-frontmatter" class="inline-flex items-center gap-2 cursor-pointer select-none text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200">
               <input id="single-include-frontmatter" type="checkbox" class="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 bg-white dark:bg-slate-800" />
               <span>Include YAML Frontmatter</span>
-              <span class="inline-flex items-center rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white leading-none">PRO</span>
             </label>
           </div>
         </div>
@@ -437,7 +406,6 @@
                 class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-700/70 bg-indigo-50 dark:bg-indigo-950/50 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 shadow-sm transition"
               >
                 <span>Export RAG Chunks (.jsonl)</span>
-                <span class="inline-flex items-center rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white leading-none">PRO</span>
               </button>
             </div>
           </div>
@@ -540,7 +508,7 @@
             </label>
             <div class="flex items-center gap-3">
               <span id="batch-url-counter" class="text-xs font-mono font-semibold rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-slate-700 dark:text-slate-200 transition-colors">
-                0 / 5 Free URLs
+                0 / 50 URLs
               </span>
               <button id="clear-batch-btn" type="button" class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
                 Clear
@@ -554,36 +522,6 @@
             placeholder="https://en.wikipedia.org/wiki/Markdown&#10;https://www.anthropic.com/engineering/building-effective-agents&#10;https://docs.python.org/3/tutorial/datastructures.html"
             class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3.5 text-xs sm:text-sm font-mono text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 leading-relaxed"
           ></textarea>
-
-          <!-- Free Tier Upgrade Banner (shown when > 5 URLs in Free mode) -->
-          <div id="free-upgrade-banner" class="hidden mt-3 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/90 dark:bg-amber-950/40 p-3.5 sm:p-4">
-            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-              <div class="flex items-start gap-2.5">
-                <svg class="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" viewBox="0 0 20 20" fill="currentColor">
-                  <path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
-                </svg>
-                <p class="text-xs sm:text-sm text-amber-900 dark:text-amber-100">
-                  Free plan converts up to <span class="font-semibold">5 URLs</span> per batch. Upgrade to Pro for up to <span class="font-semibold">50 URLs</span> + full sitemap exports.
-                </p>
-              </div>
-              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-                <button
-                  id="convert-first-5-btn"
-                  type="button"
-                  class="inline-flex items-center justify-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-slate-800 transition whitespace-nowrap"
-                >
-                  Convert First 5 URLs (Free)
-                </button>
-                <button
-                  id="unlock-pro-btn"
-                  type="button"
-                  class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 shadow-sm transition whitespace-nowrap"
-                >
-                  Unlock 50-URL Pro Mode
-                </button>
-              </div>
-            </div>
-          </div>
 
           <!-- Actions Row -->
           <div class="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -661,7 +599,6 @@
             <label for="batch-include-frontmatter" class="inline-flex items-center gap-2 cursor-pointer select-none text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200">
               <input id="batch-include-frontmatter" type="checkbox" class="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 bg-white dark:bg-slate-800" />
               <span>Include YAML Frontmatter</span>
-              <span class="inline-flex items-center rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white leading-none">PRO</span>
             </label>
           </div>
         </div>
@@ -786,7 +723,6 @@
               class="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 dark:border-indigo-700/70 bg-indigo-50 dark:bg-indigo-950/50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition"
             >
               <span>Export RAG Chunks (.jsonl)</span>
-              <span class="inline-flex items-center rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white leading-none">PRO</span>
             </button>
           </div>
         </div>
@@ -801,100 +737,261 @@
         </div>
       </section>
     </div>
+
+    <!-- ==================== PROMOTIONAL BANNER (EDIT PLACEHOLDERS BELOW) ==================== -->
+    <section
+      id="promo-banner"
+      class="mt-8 rounded-2xl border border-indigo-200/80 dark:border-indigo-800/70 bg-gradient-to-r from-indigo-50/90 via-white to-emerald-50/70 dark:from-indigo-950/50 dark:via-slate-900 dark:to-emerald-950/40 p-4 sm:p-5 shadow-sm transition-colors"
+    >
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="min-w-0">
+          <!-- Promo Badge (e.g., FREE GUIDE, NEWSLETTER, SPONSORED) -->
+          <span class="inline-flex items-center rounded-full bg-indigo-100 dark:bg-indigo-950/80 border border-indigo-200 dark:border-indigo-800 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+            FREE GUIDE
+          </span>
+          <!-- Promo Headline -->
+          <h2 class="mt-2 text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+            Building Production AI &amp; RAG Pipelines?
+          </h2>
+          <!-- Promo Short 1-Line Description -->
+          <p class="mt-0.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+            Get weekly teardowns on clean context engineering, chunking strategies, and cutting LLM token costs.
+          </p>
+        </div>
+
+        <!-- Promo CTA Button (Replace href with your newsletter, guide, or external URL) -->
+        <a
+          id="promo-cta-link"
+          href="https://example.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-indigo-500 shadow-sm transition whitespace-nowrap"
+        >
+          <span>Read the Free Guide</span>
+          <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 00-.75-.75h-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
+          </svg>
+        </a>
+      </div>
+    </section>
+
+    <!-- Compact Features Highlight Box -->
+    <section id="features-highlight" class="mt-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-6 transition-colors">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
+        <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Everything Included</h2>
+        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+          100% Free
+        </span>
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <!-- 1. Clean Content Extraction -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M4.5 2A1.5 1.5 0 003 3.5v13A1.5 1.5 0 004.5 18h11a1.5 1.5 0 001.5-1.5V7.621a1.5 1.5 0 00-.44-1.06l-4.12-4.122A1.5 1.5 0 0011.378 2H4.5zm2.25 8.5a.75.75 0 000 1.5h6.5a.75.75 0 000-1.5h-6.5zm0 3a.75.75 0 000 1.5h6.5a.75.75 0 000-1.5h-6.5z" clip-rule="evenodd" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">Clean Content Extraction</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Strips ads, navbars, and boilerplate into crisp Markdown.</p>
+          </div>
+        </div>
+
+        <!-- 2. LLM Token & Cost Estimator -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d="M15.5 2A1.5 1.5 0 0014 3.5v13a1.5 1.5 0 001.5 1.5h1a1.5 1.5 0 001.5-1.5v-13A1.5 1.5 0 0016.5 2h-1zM9.5 6A1.5 1.5 0 008 7.5v9A1.5 1.5 0 009.5 18h1a1.5 1.5 0 001.5-1.5v-9A1.5 1.5 0 0010.5 6h-1zM3.5 10A1.5 1.5 0 002 11.5v5A1.5 1.5 0 003.5 18h1A1.5 1.5 0 006 16.5v-5A1.5 1.5 0 004.5 10h-1z" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">LLM Token &amp; Cost Estimator</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Exact <code class="font-mono text-[11px]">tiktoken</code> counts, token savings %, and API cost estimates.</p>
+          </div>
+        </div>
+
+        <!-- 3. Strip Links & Images -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-sky-50 dark:bg-sky-950/70 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M2.628 1.601C5.028 1.206 7.49 1 10 1s4.973.206 7.372.601a.75.75 0 01.628.74v2.288a2.25 2.25 0 01-.659 1.59l-4.682 4.683a2.25 2.25 0 00-.659 1.59v3.037c0 .684-.31 1.33-.844 1.757l-1.937 1.55A.75.75 0 018 18.25v-5.757a2.25 2.25 0 00-.659-1.591L2.659 6.22A2.25 2.25 0 012 4.629V2.34a.75.75 0 01.628-.74z" clip-rule="evenodd" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">Strip Links &amp; Images</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Remove URLs and image tags to cut an extra 15&ndash;30% off token usage.</p>
+          </div>
+        </div>
+
+        <!-- 4. YAML Frontmatter -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-violet-50 dark:bg-violet-950/70 text-violet-600 dark:text-violet-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M6.28 5.22a.75.75 0 010 1.06L2.56 10l3.72 3.72a.75.75 0 01-1.06 1.06L.97 10.53a.75.75 0 010-1.06l4.25-4.25a.75.75 0 011.06 0zm7.44 0a.75.75 0 011.06 0l4.25 4.25a.75.75 0 010 1.06l-4.25 4.25a.75.75 0 01-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 010-1.06z" clip-rule="evenodd" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">YAML Frontmatter</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Prepend Obsidian &amp; RAG metadata (<code class="font-mono text-[11px]">title</code>, <code class="font-mono text-[11px]">source_url</code>, <code class="font-mono text-[11px]">date</code>, <code class="font-mono text-[11px]">tokens</code>).</p>
+          </div>
+        </div>
+
+        <!-- 5. One-Click Prompt Wrappers -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d="M7 3.5A1.5 1.5 0 018.5 2h3.879a1.5 1.5 0 011.06.44l3.122 3.12A1.5 1.5 0 0117 6.622V12.5a1.5 1.5 0 01-1.5 1.5h-1v-3.379a3 3 0 00-.879-2.121L10.5 5.379A3 3 0 008.379 4.5H7v-1z" />
+              <path d="M4.5 6A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h7a1.5 1.5 0 001.5-1.5v-5.879a1.5 1.5 0 00-.44-1.06L9.44 6.439A1.5 1.5 0 008.378 6H4.5z" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">One-Click Prompt Wrappers</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Copy Markdown with Summarize, Key Facts, or Critique prompts attached.</p>
+          </div>
+        </div>
+
+        <!-- 6. Context Window Fit Meter -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-teal-50 dark:bg-teal-950/70 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M2 4.75A.75.75 0 012.75 4h14.5a.75.75 0 010 1.5H2.75A.75.75 0 012 4.75zm0 5A.75.75 0 012.75 9h9.5a.75.75 0 010 1.5h-9.5A.75.75 0 012 9.75zm0 5a.75.75 0 01.75-.75h5.5a.75.75 0 010 1.5h-5.5a.75.75 0 01-.75-.75z" clip-rule="evenodd" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">Context Window Fit Meter</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Live fit bars for 128K, 200K, and 1M LLM context windows.</p>
+          </div>
+        </div>
+
+        <!-- 7. Recent Conversions History -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-13a.75.75 0 00-1.5 0v5c0 .414.336.75.75.75h4a.75.75 0 000-1.5h-3.25V5z" clip-rule="evenodd" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">Recent Conversions History</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Re-open your last 10 conversions instantly from local browser storage.</p>
+          </div>
+        </div>
+
+        <!-- 8. Share Token Savings -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d="M13 4.5a2.5 2.5 0 11.702 1.737L6.97 9.604a2.518 2.518 0 010 .792l6.733 3.367a2.5 2.5 0 11-.671 1.341l-6.733-3.367a2.5 2.5 0 110-3.475l6.733-3.366A2.52 2.52 0 0113 4.5z" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">Share Token Savings</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Copy a 1-click summary snippet of your token reduction to share.</p>
+          </div>
+        </div>
+
+        <!-- 9. 50-URL Batch & Sitemap Import -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d="M3.75 3A1.75 1.75 0 002 4.75v3.26a3.235 3.235 0 011.75-.51h12.5c.644 0 1.245.188 1.75.51V6.75A1.75 1.75 0 0016.25 5h-4.836a.25.25 0 01-.177-.073L9.823 3.513A1.75 1.75 0 008.586 3H3.75zM3.75 9A1.75 1.75 0 002 10.75v4.5c0 .966.784 1.75 1.75 1.75h12.5A1.75 1.75 0 0018 15.25v-4.5A1.75 1.75 0 0016.25 9H3.75z" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">50-URL Batch &amp; Sitemap Import</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Crawl up to 50 URLs or <code class="font-mono text-[11px]">sitemap.xml</code> with live progress and <code class="font-mono text-[11px]">.zip</code> export.</p>
+          </div>
+        </div>
+
+        <!-- 10. RAG Chunker & JSONL Export -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M2 4.25A2.25 2.25 0 014.25 2h11.5A2.25 2.25 0 0118 4.25v11.5A2.25 2.25 0 0115.75 18H4.25A2.25 2.25 0 012 15.75V4.25zm4.5 2a.75.75 0 000 1.5h7a.75.75 0 000-1.5h-7zm0 3a.75.75 0 000 1.5h7a.75.75 0 000-1.5h-7zm0 3a.75.75 0 000 1.5h4.5a.75.75 0 000-1.5H6.5z" clip-rule="evenodd" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">RAG Chunker &amp; JSONL Export</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Split clean Markdown into 500/1000/2000-token <code class="font-mono text-[11px]">.jsonl</code> chunks with overlap.</p>
+          </div>
+        </div>
+
+        <!-- 11. Instant URL & Bookmarklet -->
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 flex items-start gap-2.5">
+          <span class="shrink-0 h-7 w-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d="M5 4a2 2 0 012-2h6a2 2 0 012 2v14l-5-2.5L5 18V4z" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">Instant URL &amp; Bookmarklet</h3>
+            <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Convert any webpage in 1 click via <code class="font-mono text-[11px]">/?url=</code> or the draggable browser bookmarklet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="mt-6 pb-2 text-center text-xs text-slate-400 dark:text-slate-500">
+      URL to Clean Markdown &amp; LLM Token Estimator
+    </footer>
   </div>
 
-  <!-- Pro Access Key Modal -->
-  <div id="pro-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="pro-modal-title">
-    <div id="pro-modal-card" class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-6 transition-colors">
+  <!-- One-Time Email Gate Modal (Bulk & RAG Exports) -->
+  <div id="email-gate-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="email-gate-modal-title">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-6 transition-colors">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/70 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 ring-1 ring-inset ring-indigo-600/20">
-            PRO ACCESS
+          <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20">
+            100% FREE UNLOCK
           </span>
-          <h2 id="pro-modal-title" class="mt-2 text-lg font-bold text-slate-900 dark:text-white">
-            Unlock 50-URL Pro Mode
+          <h2 id="email-gate-modal-title" class="mt-2 text-lg font-bold text-slate-900 dark:text-white">
+            Unlock Free Bulk &amp; RAG Exports
           </h2>
+          <p class="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+            Enter your email once to unlock unlimited batch downloads and RAG <code class="font-mono text-xs">.jsonl</code> exports&mdash;100% free.
+          </p>
         </div>
-        <button id="close-pro-modal" type="button" aria-label="Close modal" class="rounded-lg p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+        <button id="close-email-gate-modal" type="button" aria-label="Close email unlock modal" class="rounded-lg p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
           <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
             <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
           </svg>
         </button>
       </div>
 
-      <ul class="mt-4 space-y-2.5 text-sm text-slate-700 dark:text-slate-300">
-        <li class="flex items-center gap-2.5">
-          <svg class="h-4 w-4 text-emerald-500 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" />
-          </svg>
-          Convert up to <strong>50 URLs per batch</strong> (10&times; Free limit)
-        </li>
-        <li class="flex items-center gap-2.5">
-          <svg class="h-4 w-4 text-emerald-500 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" />
-          </svg>
-          Full sitemap extraction &amp; real-time SSE streaming
-        </li>
-        <li class="flex items-center gap-2.5">
-          <svg class="h-4 w-4 text-emerald-500 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-            <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" />
-          </svg>
-          Priority combined <code>.md</code> &amp; <code>.zip</code> exports with summaries
-        </li>
-      </ul>
-
-      <a
-        id="get-pro-link"
-        href="https://datasciencenexus.gumroad.com/l/url-to-markdown"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="mt-5 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 shadow-sm transition"
-      >
-        Get Pro Access
-        <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-          <path fill-rule="evenodd" d="M5.22 14.78a.75.75 0 001.06 0l7.22-7.22v5.69a.75.75 0 001.5 0v-7.5a.75.75 0 00-.75-.75h-7.5a.75.75 0 000 1.5h5.69l-7.22 7.22a.75.75 0 000 1.06z" clip-rule="evenodd" />
-        </svg>
-      </a>
-
-      <form id="pro-key-form" class="mt-5 pt-5 border-t border-slate-100 dark:border-slate-800">
-        <label for="pro-key-input" class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
-          Already have a Pro Key? Enter it here
-        </label>
-        <div class="flex gap-2">
+      <form id="email-gate-form" class="mt-5 space-y-3.5" novalidate>
+        <div>
+          <label for="email-gate-input" class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+            Email address
+          </label>
           <input
-            id="pro-key-input"
-            type="text"
-            placeholder="PRO-DEMO-123"
-            autocomplete="off"
-            class="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            id="email-gate-input"
+            type="email"
+            autocomplete="email"
+            placeholder="you@company.com"
+            required
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           />
-          <button
-            id="activate-pro-btn"
-            type="submit"
-            class="inline-flex items-center justify-center rounded-xl bg-slate-900 dark:bg-slate-800 dark:border dark:border-slate-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 transition"
-          >
-            Activate
-          </button>
+          <p id="email-gate-error" class="hidden mt-1.5 text-xs text-rose-600 dark:text-rose-400"></p>
         </div>
-        <p id="pro-key-feedback" class="hidden mt-2 text-xs"></p>
-      </form>
 
-      <div id="pro-active-footer" class="hidden mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-        <span class="text-emerald-600 dark:text-emerald-400 font-medium">Pro Mode is currently active</span>
-        <button id="deactivate-pro-btn" type="button" class="text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 underline">
-          Switch to Free tier
+        <button
+          id="email-gate-submit-btn"
+          type="submit"
+          class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 shadow-sm disabled:opacity-60 transition"
+        >
+          Unlock &amp; Download
         </button>
-      </div>
+      </form>
     </div>
   </div>
 
-  <!-- RAG Chunker & JSONL Export Modal (Pro Only) -->
+  <!-- RAG Chunker & JSONL Export Modal -->
   <div id="rag-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="rag-modal-title">
     <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-6 transition-colors">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
-            PRO RAG EXPORT
+          <span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/70 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+            RAG EXPORT
           </span>
           <h2 id="rag-modal-title" class="mt-2 text-lg font-bold text-slate-900 dark:text-white">
             Export RAG Chunks (.jsonl)
@@ -947,13 +1044,13 @@
     </div>
   </div>
 
-  <!-- Instant Bookmarklet & ?url= Shortcut Modal (Pro Only) -->
+  <!-- Instant Bookmarklet & ?url= Shortcut Modal -->
   <div id="bookmarklet-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="bookmarklet-modal-title">
     <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-6 transition-colors">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
-            PRO SHORTCUT
+          <span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-950/70 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+            1-CLICK SHORTCUT
           </span>
           <h2 id="bookmarklet-modal-title" class="mt-2 text-lg font-bold text-slate-900 dark:text-white">
             1-Click Bookmarklet &amp; Instant URL
@@ -1023,6 +1120,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=12"></script>
+  <script src="/static/app.js?v=14"></script>
 </body>
 </html>

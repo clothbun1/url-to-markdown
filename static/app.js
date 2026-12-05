@@ -1,4 +1,9 @@
 (() => {
+  // Paste your Formspree, Beehiiv, or custom webhook URL below to collect bulk-export emails.
+  // Leave empty ("") to unlock exports locally without sending a network request.
+  const EMAIL_WEBHOOK_URL = "";
+  const EMAIL_UNLOCK_STORAGE = "url2md_email_unlocked";
+
   // ---- Theme Toggle ----
   const themeToggle = document.getElementById("theme-toggle");
   const iconSun = document.getElementById("icon-sun");
@@ -362,9 +367,6 @@
   const singleIncludeFrontmatter = document.getElementById("single-include-frontmatter");
   const singleRagBtn = document.getElementById("single-rag-btn");
   const bookmarkletBtn = document.getElementById("bookmarklet-btn");
-  const urlParamProNotice = document.getElementById("url-param-pro-notice");
-  const noticeUnlockProBtn = document.getElementById("notice-unlock-pro-btn");
-  const dismissUrlNoticeBtn = document.getElementById("dismiss-url-notice");
 
   const bookmarkletModal = document.getElementById("bookmarklet-modal");
   const closeBookmarkletModalBtn = document.getElementById("close-bookmarklet-modal");
@@ -478,7 +480,7 @@
 
     const stripImages = Boolean(singleStripImages.checked);
     const stripLinks = Boolean(singleStripLinks.checked);
-    const includeFrontmatter = isPro && Boolean(singleIncludeFrontmatter.checked);
+    const includeFrontmatter = Boolean(singleIncludeFrontmatter.checked);
     const bodyMd = stripMarkdown(originalSingleMarkdown, { stripImages, stripLinks });
 
     const seq = ++singleCountSeq;
@@ -633,7 +635,6 @@
     if (!item) return;
     setAppMode("single");
     hideError();
-    urlParamProNotice.classList.add("hidden");
     urlInput.value = item.url || "";
 
     const markdown = item.markdown || "";
@@ -767,7 +768,6 @@
 
   async function convertUrl(url) {
     hideError();
-    urlParamProNotice.classList.add("hidden");
     setLoading(true);
     try {
       const resp = await fetch("/api/convert", {
@@ -810,24 +810,7 @@
   tabPreview.addEventListener("click", () => setViewMode("preview"));
   singleStripImages.addEventListener("change", applySingleCleaning);
   singleStripLinks.addEventListener("change", applySingleCleaning);
-
-  function guardProFrontmatterClick(event) {
-    if (!isPro) {
-      event.preventDefault();
-      event.target.checked = false;
-      openProModal();
-    }
-  }
-
-  singleIncludeFrontmatter.addEventListener("click", guardProFrontmatterClick);
-  singleIncludeFrontmatter.addEventListener("change", () => {
-    if (!isPro) {
-      singleIncludeFrontmatter.checked = false;
-      openProModal();
-      return;
-    }
-    applySingleCleaning();
-  });
+  singleIncludeFrontmatter.addEventListener("change", applySingleCleaning);
 
   const COPY_PRESET_STORAGE = "url2md_copy_preset";
   const COPY_PROMPT_PRESETS = {
@@ -903,28 +886,19 @@
   });
 
   // ==================== BATCH & SITEMAP MODE ====================
-  const FREE_BATCH_LIMIT = 5;
-  const PRO_BATCH_LIMIT = 50;
-  const PRO_KEY_STORAGE = "pro_access_key";
+  const MAX_BATCH_URLS = 50;
   const SAMPLE_BATCH_URLS = [
     "https://en.wikipedia.org/wiki/Markdown",
     "https://www.anthropic.com/engineering/building-effective-agents",
     "https://docs.python.org/3/tutorial/datastructures.html",
   ];
 
-  const proHeaderBadge = document.getElementById("pro-header-badge");
-  const freeUpgradeBanner = document.getElementById("free-upgrade-banner");
-  const convertFirst5Btn = document.getElementById("convert-first-5-btn");
-  const unlockProBtn = document.getElementById("unlock-pro-btn");
-
-  const proModal = document.getElementById("pro-modal");
-  const closeProModalBtn = document.getElementById("close-pro-modal");
-  const proKeyForm = document.getElementById("pro-key-form");
-  const proKeyInput = document.getElementById("pro-key-input");
-  const activateProBtn = document.getElementById("activate-pro-btn");
-  const proKeyFeedback = document.getElementById("pro-key-feedback");
-  const proActiveFooter = document.getElementById("pro-active-footer");
-  const deactivateProBtn = document.getElementById("deactivate-pro-btn");
+  const emailGateModal = document.getElementById("email-gate-modal");
+  const closeEmailGateModalBtn = document.getElementById("close-email-gate-modal");
+  const emailGateForm = document.getElementById("email-gate-form");
+  const emailGateInput = document.getElementById("email-gate-input");
+  const emailGateError = document.getElementById("email-gate-error");
+  const emailGateSubmitBtn = document.getElementById("email-gate-submit-btn");
 
   const sitemapUrlInput = document.getElementById("sitemap-url-input");
   const extractSitemapBtn = document.getElementById("extract-sitemap-btn");
@@ -995,8 +969,38 @@
   let currentBatchSucceeded = 0;
   let currentBatchSavingsPct = 0;
   let batchCopyTimeout = null;
-  let proAccessKey = localStorage.getItem(PRO_KEY_STORAGE) || "";
-  let isPro = false;
+  let pendingExportAction = null;
+
+  function isEmailUnlocked() {
+    try {
+      return localStorage.getItem(EMAIL_UNLOCK_STORAGE) === "true";
+    } catch {
+      return false;
+    }
+  }
+
+  function openEmailGateModal(onUnlockAction) {
+    pendingExportAction = typeof onUnlockAction === "function" ? onUnlockAction : null;
+    emailGateError.classList.add("hidden");
+    emailGateError.textContent = "";
+    emailGateModal.classList.remove("hidden");
+    setTimeout(() => emailGateInput.focus(), 50);
+  }
+
+  function closeEmailGateModal({ clearPending = true } = {}) {
+    emailGateModal.classList.add("hidden");
+    if (clearPending) {
+      pendingExportAction = null;
+    }
+  }
+
+  function requireEmailUnlock(exportAction) {
+    if (isEmailUnlocked()) {
+      exportAction();
+      return;
+    }
+    openEmailGateModal(exportAction);
+  }
 
   function parseTextareaUrls() {
     return batchUrlsInput.value
@@ -1005,101 +1009,21 @@
       .filter(Boolean);
   }
 
-  function syncProUI() {
-    proHeaderBadge.classList.toggle("hidden", !isPro);
-    proActiveFooter.classList.toggle("hidden", !isPro);
-    updateBatchCounter();
-  }
-
   function updateBatchCounter() {
     const count = parseTextareaUrls().length;
-    const activeLimit = isPro ? PRO_BATCH_LIMIT : FREE_BATCH_LIMIT;
-    batchUrlCounter.textContent = isPro
-      ? `${count} / ${PRO_BATCH_LIMIT} Pro URLs`
-      : `${count} / ${FREE_BATCH_LIMIT} Free URLs`;
+    batchUrlCounter.textContent = `${count} / ${MAX_BATCH_URLS} URLs`;
 
-    const overFree = !isPro && count > FREE_BATCH_LIMIT;
-    const overPro = isPro && count > PRO_BATCH_LIMIT;
+    const overLimit = count > MAX_BATCH_URLS;
 
     batchUrlCounter.classList.remove(
       "bg-slate-100", "text-slate-700", "dark:bg-slate-800", "dark:text-slate-200",
-      "bg-amber-100", "text-amber-800", "dark:bg-amber-950/60", "dark:text-amber-300", "ring-1", "ring-amber-300", "dark:ring-amber-700",
-      "bg-rose-100", "text-rose-700", "dark:bg-rose-950/70", "dark:text-rose-300",
-      "bg-indigo-50", "text-indigo-700", "dark:bg-indigo-950/60", "dark:text-indigo-300"
+      "bg-rose-100", "text-rose-700", "dark:bg-rose-950/70", "dark:text-rose-300"
     );
 
-    if (overPro) {
+    if (overLimit) {
       batchUrlCounter.classList.add("bg-rose-100", "text-rose-700", "dark:bg-rose-950/70", "dark:text-rose-300");
-    } else if (overFree) {
-      batchUrlCounter.classList.add(
-        "bg-amber-100", "text-amber-800", "dark:bg-amber-950/60", "dark:text-amber-300",
-        "ring-1", "ring-amber-300", "dark:ring-amber-700"
-      );
-    } else if (isPro) {
-      batchUrlCounter.classList.add("bg-indigo-50", "text-indigo-700", "dark:bg-indigo-950/60", "dark:text-indigo-300");
     } else {
       batchUrlCounter.classList.add("bg-slate-100", "text-slate-700", "dark:bg-slate-800", "dark:text-slate-200");
-    }
-
-    freeUpgradeBanner.classList.toggle("hidden", !overFree);
-  }
-
-  function showProFeedback(message, isSuccess) {
-    proKeyFeedback.textContent = message;
-    proKeyFeedback.classList.remove("hidden", "text-rose-600", "dark:text-rose-400", "text-emerald-600", "dark:text-emerald-400");
-    proKeyFeedback.classList.add(
-      isSuccess ? "text-emerald-600" : "text-rose-600",
-      isSuccess ? "dark:text-emerald-400" : "dark:text-rose-400"
-    );
-  }
-
-  function openProModal() {
-    proKeyFeedback.classList.add("hidden");
-    proKeyFeedback.textContent = "";
-    proKeyInput.value = proAccessKey;
-    proModal.classList.remove("hidden");
-    setTimeout(() => proKeyInput.focus(), 50);
-  }
-
-  function closeProModal() {
-    proModal.classList.add("hidden");
-  }
-
-  async function verifyProKey(key, { silent = false } = {}) {
-    const trimmed = (key || "").trim();
-    if (!trimmed) {
-      if (!silent) showProFeedback("Please enter a Pro Access Key.", false);
-      return false;
-    }
-
-    try {
-      const resp = await fetch("/api/verify-key", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: trimmed }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.valid) {
-        proAccessKey = trimmed;
-        isPro = true;
-        localStorage.setItem(PRO_KEY_STORAGE, trimmed);
-        syncProUI();
-        return true;
-      }
-      if (!silent) {
-        showProFeedback(data.error || "Invalid Pro Access Key.", false);
-      } else {
-        localStorage.removeItem(PRO_KEY_STORAGE);
-        proAccessKey = "";
-        isPro = false;
-        syncProUI();
-      }
-      return false;
-    } catch {
-      if (!silent) {
-        showProFeedback("Could not reach the backend server to verify key.", false);
-      }
-      return false;
     }
   }
 
@@ -1282,7 +1206,7 @@
     const stripImages = Boolean(batchStripImages.checked);
     const stripLinks = Boolean(batchStripLinks.checked);
     const bodyMd = stripMarkdown(origItem.markdown || "", { stripImages, stripLinks });
-    const includeFrontmatter = isPro && Boolean(batchIncludeFrontmatter.checked);
+    const includeFrontmatter = Boolean(batchIncludeFrontmatter.checked);
     const displayMd = includeFrontmatter
       ? `${buildPageFrontmatter({
           title: origItem.title || origItem.url || "Page",
@@ -1301,7 +1225,7 @@
 
     const stripImages = Boolean(batchStripImages.checked);
     const stripLinks = Boolean(batchStripLinks.checked);
-    const includeFrontmatter = isPro && Boolean(batchIncludeFrontmatter.checked);
+    const includeFrontmatter = Boolean(batchIncludeFrontmatter.checked);
 
     const bodyItems = originalBatchResults.map((origItem) => {
       if (origItem.status !== "success") return { ...origItem };
@@ -1489,29 +1413,22 @@
       updateBatchProgress(payload.completed_count, payload.total_count || totalUrls, 100);
       batchResultsCount.textContent = `${payload.total_count || totalUrls} URL${(payload.total_count || totalUrls) === 1 ? "" : "s"}`;
       renderBatchSummary(payload.summary);
-      if (batchStripImages.checked || batchStripLinks.checked || (isPro && batchIncludeFrontmatter.checked)) {
+      if (batchStripImages.checked || batchStripLinks.checked || batchIncludeFrontmatter.checked) {
         applyBatchCleaning();
       }
     }
   }
 
-  async function runBatchConversion({ limitToFree = false } = {}) {
+  async function runBatchConversion() {
     hideBatchError();
-    let urls = parseTextareaUrls();
+    const urls = parseTextareaUrls();
     if (!urls.length) {
       showBatchError("Please enter at least one URL (or load URLs from a sitemap) before converting.");
       return;
     }
 
-    if (limitToFree) {
-      urls = urls.slice(0, FREE_BATCH_LIMIT);
-    } else if (!isPro && urls.length > FREE_BATCH_LIMIT) {
-      showBatchError(
-        `Free plan converts up to ${FREE_BATCH_LIMIT} URLs per batch (you have ${urls.length}). Click "Convert First 5 URLs (Free)" or "Unlock 50-URL Pro Mode" above.`
-      );
-      return;
-    } else if (urls.length > PRO_BATCH_LIMIT) {
-      showBatchError(`You entered ${urls.length} URLs. Please keep the batch to ${PRO_BATCH_LIMIT} URLs or fewer.`);
+    if (urls.length > MAX_BATCH_URLS) {
+      showBatchError(`You entered ${urls.length} URLs. Please keep the batch to ${MAX_BATCH_URLS} URLs or fewer.`);
       return;
     }
 
@@ -1531,14 +1448,9 @@
 
     setBatchLoading(true, urls.length);
     try {
-      const headers = { "Content-Type": "application/json" };
-      if (isPro && proAccessKey) {
-        headers["X-Pro-Key"] = proAccessKey;
-      }
-
       const resp = await fetch("/api/batch/stream", {
         method: "POST",
-        headers,
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ urls }),
       });
 
@@ -1640,29 +1552,18 @@
   });
 
   convertBatchBtn.addEventListener("click", () => runBatchConversion());
-  convertFirst5Btn.addEventListener("click", () => runBatchConversion({ limitToFree: true }));
   batchStripImages.addEventListener("change", applyBatchCleaning);
   batchStripLinks.addEventListener("change", applyBatchCleaning);
-  batchIncludeFrontmatter.addEventListener("click", guardProFrontmatterClick);
-  batchIncludeFrontmatter.addEventListener("change", () => {
-    if (!isPro) {
-      batchIncludeFrontmatter.checked = false;
-      openProModal();
-      return;
-    }
-    applyBatchCleaning();
-  });
-  unlockProBtn.addEventListener("click", openProModal);
-  proHeaderBadge.addEventListener("click", openProModal);
-  closeProModalBtn.addEventListener("click", closeProModal);
+  batchIncludeFrontmatter.addEventListener("change", applyBatchCleaning);
 
-  proModal.addEventListener("click", (event) => {
-    if (event.target === proModal) closeProModal();
+  closeEmailGateModalBtn.addEventListener("click", () => closeEmailGateModal({ clearPending: true }));
+  emailGateModal.addEventListener("click", (event) => {
+    if (event.target === emailGateModal) closeEmailGateModal({ clearPending: true });
   });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
-      if (!proModal.classList.contains("hidden")) closeProModal();
+      if (!emailGateModal.classList.contains("hidden")) closeEmailGateModal({ clearPending: true });
       if (!ragModal.classList.contains("hidden")) closeRagModal();
       if (!bookmarkletModal.classList.contains("hidden")) closeBookmarkletModal();
     }
@@ -1672,10 +1573,6 @@
   let bookmarkletToastTimeout = null;
 
   function openBookmarkletModal() {
-    if (!isPro) {
-      openProModal();
-      return;
-    }
     const origin = window.location.origin;
     const pattern = `${origin}/?url=https://example.com`;
     const jsHref = `javascript:window.open('${origin}/?url='+encodeURIComponent(location.href),'_blank')`;
@@ -1709,10 +1606,6 @@
   });
 
   bookmarkletBtn.addEventListener("click", openBookmarkletModal);
-  noticeUnlockProBtn.addEventListener("click", openProModal);
-  dismissUrlNoticeBtn.addEventListener("click", () => {
-    urlParamProNotice.classList.add("hidden");
-  });
   closeBookmarkletModalBtn.addEventListener("click", closeBookmarkletModal);
   bookmarkletModal.addEventListener("click", (event) => {
     if (event.target === bookmarkletModal) closeBookmarkletModal();
@@ -1733,10 +1626,6 @@
   });
 
   function openRagModal(mode) {
-    if (!isPro) {
-      openProModal();
-      return;
-    }
     ragExportMode = mode;
     ragExportError.classList.add("hidden");
     ragExportError.textContent = "";
@@ -1762,6 +1651,37 @@
   ragModal.addEventListener("click", (event) => {
     if (event.target === ragModal) closeRagModal();
   });
+
+  async function executeRagJsonlExport(pages, maxTokens, overlapTokens) {
+    ragDownloadBtn.disabled = true;
+    ragDownloadBtn.textContent = "Chunking...";
+    try {
+      const resp = await fetch("/api/export/rag-jsonl", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pages,
+          max_tokens: maxTokens,
+          overlap_tokens: overlapTokens,
+        }),
+      });
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        ragExportError.textContent = data.error || `RAG export failed (HTTP ${resp.status}).`;
+        ragExportError.classList.remove("hidden");
+        return;
+      }
+      const blob = await resp.blob();
+      triggerBlobDownload(blob, "rag-chunks.jsonl");
+      closeRagModal();
+    } catch {
+      ragExportError.textContent = "Could not reach the backend server for RAG JSONL export.";
+      ragExportError.classList.remove("hidden");
+    } finally {
+      ragDownloadBtn.disabled = false;
+      ragDownloadBtn.textContent = "Download .jsonl";
+    }
+  }
 
   ragExportForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1794,75 +1714,72 @@
       return;
     }
 
-    ragDownloadBtn.disabled = true;
-    ragDownloadBtn.textContent = "Chunking...";
-    try {
-      const headers = { "Content-Type": "application/json" };
-      if (isPro && proAccessKey) {
-        headers["X-Pro-Key"] = proAccessKey;
-      }
-      const resp = await fetch("/api/export/rag-jsonl", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          pages,
-          max_tokens: Number(ragMaxTokens.value),
-          overlap_tokens: Number(ragOverlapTokens.value),
-        }),
-      });
-      if (!resp.ok) {
-        const data = await resp.json().catch(() => ({}));
-        ragExportError.textContent = data.error || `RAG export failed (HTTP ${resp.status}).`;
-        ragExportError.classList.remove("hidden");
-        return;
-      }
-      const blob = await resp.blob();
-      triggerBlobDownload(blob, "rag-chunks.jsonl");
+    const maxTokens = Number(ragMaxTokens.value);
+    const overlapTokens = Number(ragOverlapTokens.value);
+
+    requireEmailUnlock(() => executeRagJsonlExport(pages, maxTokens, overlapTokens));
+    if (!isEmailUnlocked()) {
       closeRagModal();
-    } catch {
-      ragExportError.textContent = "Could not reach the backend server for RAG JSONL export.";
-      ragExportError.classList.remove("hidden");
-    } finally {
-      ragDownloadBtn.disabled = false;
-      ragDownloadBtn.textContent = "Download .jsonl";
     }
   });
 
-  proKeyForm.addEventListener("submit", async (event) => {
+  emailGateForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    activateProBtn.disabled = true;
-    activateProBtn.textContent = "Checking...";
-    const ok = await verifyProKey(proKeyInput.value, { silent: false });
-    activateProBtn.disabled = false;
-    activateProBtn.textContent = "Activate";
-    if (ok) {
-      hideBatchError();
-      urlParamProNotice.classList.add("hidden");
-      closeProModal();
+    const email = (emailGateInput.value || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      emailGateError.textContent = "Please enter a valid email address.";
+      emailGateError.classList.remove("hidden");
+      emailGateInput.focus();
+      return;
     }
-  });
 
-  deactivateProBtn.addEventListener("click", () => {
-    localStorage.removeItem(PRO_KEY_STORAGE);
-    proAccessKey = "";
-    isPro = false;
-    singleIncludeFrontmatter.checked = false;
-    batchIncludeFrontmatter.checked = false;
-    syncProUI();
-    applySingleCleaning();
-    applyBatchCleaning();
-    closeProModal();
+    emailGateError.classList.add("hidden");
+    emailGateError.textContent = "";
+    emailGateSubmitBtn.disabled = true;
+    emailGateSubmitBtn.textContent = "Unlocking...";
+
+    try {
+      const webhookUrl = (EMAIL_WEBHOOK_URL || "").trim();
+      if (webhookUrl) {
+        try {
+          await fetch(webhookUrl, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              email,
+              source: "url-to-markdown-bulk-export",
+            }),
+          });
+        } catch {
+          // Do not block free export if optional webhook endpoint is unreachable
+        }
+      }
+
+      try {
+        localStorage.setItem(EMAIL_UNLOCK_STORAGE, "true");
+      } catch {
+        // Ignore storage write failure
+      }
+
+      const action = pendingExportAction;
+      closeEmailGateModal({ clearPending: true });
+      if (action) {
+        await action();
+      }
+    } finally {
+      emailGateSubmitBtn.disabled = false;
+      emailGateSubmitBtn.textContent = "Unlock & Download";
+    }
   });
 
   async function fetchBatchExport(endpoint) {
-    const includeFrontmatter = isPro && Boolean(batchIncludeFrontmatter.checked);
-    const headers = { "Content-Type": "application/json" };
-    if (isPro && proAccessKey) {
-      headers["X-Pro-Key"] = proAccessKey;
-    }
+    const includeFrontmatter = Boolean(batchIncludeFrontmatter.checked);
     const resp = await fetch(endpoint, {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         results: currentBatchExportItems.length ? currentBatchExportItems : currentBatchResults,
         include_frontmatter: includeFrontmatter,
@@ -1897,7 +1814,7 @@
     }
   });
 
-  downloadCombinedBtn.addEventListener("click", async () => {
+  async function triggerCombinedDownload() {
     if (!currentBatchResults.length) return;
     hideBatchError();
     try {
@@ -1907,9 +1824,9 @@
     } catch (err) {
       showBatchError(err.message || "Could not download combined .md file.");
     }
-  });
+  }
 
-  downloadZipBtn.addEventListener("click", async () => {
+  async function triggerZipDownload() {
     if (!currentBatchResults.length) return;
     hideBatchError();
     try {
@@ -1919,6 +1836,16 @@
     } catch (err) {
       showBatchError(err.message || "Could not download .zip archive.");
     }
+  }
+
+  downloadCombinedBtn.addEventListener("click", () => {
+    if (!currentBatchResults.length) return;
+    requireEmailUnlock(triggerCombinedDownload);
+  });
+
+  downloadZipBtn.addEventListener("click", () => {
+    if (!currentBatchResults.length) return;
+    requireEmailUnlock(triggerZipDownload);
   });
 
   async function copyTextWithFallback(text) {
@@ -1998,28 +1925,18 @@
     return `Cleaned ${currentBatchSucceeded} webpages into LLM-ready Markdown and cut tokens by ${currentBatchSavingsPct}% using ${getSiteUrl()}`;
   });
 
-  async function initApp() {
+  function initApp() {
     const params = new URLSearchParams(window.location.search);
     const rawParamUrl = params.get("url");
     const targetUrl = rawParamUrl ? rawParamUrl.trim() : "";
 
+    updateBatchCounter();
+    renderHistoryList();
+
     if (targetUrl) {
       setAppMode("single");
       urlInput.value = targetUrl;
-    }
-
-    syncProUI();
-    renderHistoryList();
-    if (proAccessKey) {
-      await verifyProKey(proAccessKey, { silent: true });
-    }
-
-    if (targetUrl) {
-      if (isPro) {
-        convertUrl(targetUrl);
-      } else {
-        urlParamProNotice.classList.remove("hidden");
-      }
+      convertUrl(targetUrl);
     }
   }
 
