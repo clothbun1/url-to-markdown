@@ -1617,8 +1617,74 @@
       if (!emailGateModal.classList.contains("hidden")) closeEmailGateModal({ clearPending: true });
       if (!ragModal.classList.contains("hidden")) closeRagModal();
       if (!bookmarkletModal.classList.contains("hidden")) closeBookmarkletModal();
+      if (mcpModal && !mcpModal.classList.contains("hidden")) closeMcpModal();
     }
   });
+
+  const mcpModalBtn = document.getElementById("mcp-modal-btn");
+  const mcpModal = document.getElementById("mcp-modal");
+  const closeMcpModalBtn = document.getElementById("close-mcp-modal");
+  const mcpEndpointUrlEl = document.getElementById("mcp-endpoint-url");
+  const mcpClaudeCmdEl = document.getElementById("mcp-claude-cmd");
+  const mcpCursorJsonEl = document.getElementById("mcp-cursor-json");
+  const copyMcpUrlBtn = document.getElementById("copy-mcp-url-btn");
+  const copyMcpClaudeBtn = document.getElementById("copy-mcp-claude-btn");
+  const copyMcpCursorBtn = document.getElementById("copy-mcp-cursor-btn");
+
+  function openMcpModal() {
+    if (!mcpModal) return;
+    const origin = getSiteUrl();
+    const endpoint = `${origin}/mcp`;
+    if (mcpEndpointUrlEl) mcpEndpointUrlEl.textContent = endpoint;
+    if (mcpClaudeCmdEl) {
+      mcpClaudeCmdEl.textContent = `claude mcp add --transport http url-to-markdown ${endpoint}`;
+    }
+    if (mcpCursorJsonEl) {
+      mcpCursorJsonEl.textContent = JSON.stringify(
+        {
+          mcpServers: {
+            "url-to-markdown": {
+              url: endpoint,
+            },
+          },
+        },
+        null,
+        2
+      );
+    }
+    mcpModal.classList.remove("hidden");
+  }
+
+  function closeMcpModal() {
+    if (mcpModal) mcpModal.classList.add("hidden");
+  }
+
+  function bindSimpleCopyButton(button, sourceEl) {
+    if (!button || !sourceEl) return;
+    let timer = null;
+    button.addEventListener("click", async () => {
+      const text = sourceEl.textContent || "";
+      if (!text) return;
+      const ok = await copyTextWithFallback(text);
+      if (!ok) return;
+      button.textContent = "Copied!";
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1800);
+    });
+  }
+
+  if (mcpModalBtn) mcpModalBtn.addEventListener("click", openMcpModal);
+  if (closeMcpModalBtn) closeMcpModalBtn.addEventListener("click", closeMcpModal);
+  if (mcpModal) {
+    mcpModal.addEventListener("click", (event) => {
+      if (event.target === mcpModal) closeMcpModal();
+    });
+  }
+  bindSimpleCopyButton(copyMcpUrlBtn, mcpEndpointUrlEl);
+  bindSimpleCopyButton(copyMcpClaudeBtn, mcpClaudeCmdEl);
+  bindSimpleCopyButton(copyMcpCursorBtn, mcpCursorJsonEl);
 
   const bookmarkletClickToast = document.getElementById("bookmarklet-click-toast");
   let bookmarkletToastTimeout = null;
