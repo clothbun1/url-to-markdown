@@ -1,7 +1,6 @@
 (() => {
-  // Paste your Formspree, Beehiiv, or custom webhook URL below to collect bulk-export emails.
-  // Leave empty ("") to unlock exports locally without sending a network request.
-  const EMAIL_WEBHOOK_URL = "";
+  // Google Apps Script Web App URL for collecting bulk-export unlock emails.
+  const EMAIL_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyzfle88-mM96kKpmfvPRagrzvPGHltYf2Qh1nT_CiimTLxkXn5KWrBm4t0tqYXaZGiaQ/exec";
   const EMAIL_UNLOCK_STORAGE = "url2md_email_unlocked";
 
   // ---- Theme Toggle ----
@@ -1739,22 +1738,26 @@
     emailGateSubmitBtn.textContent = "Unlocking...";
 
     try {
-      const webhookUrl = (EMAIL_WEBHOOK_URL || "").trim();
-      if (webhookUrl) {
+      if (EMAIL_WEBHOOK_URL && EMAIL_WEBHOOK_URL.trim()) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
         try {
-          await fetch(webhookUrl, {
+          await fetch(EMAIL_WEBHOOK_URL.trim(), {
             method: "POST",
+            redirect: "follow",
             headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
+              "Content-Type": "text/plain;charset=utf-8",
             },
             body: JSON.stringify({
               email,
               source: "url-to-markdown-bulk-export",
             }),
+            signal: controller.signal,
           });
         } catch {
-          // Do not block free export if optional webhook endpoint is unreachable
+          // Unlock & export even if the webhook request fails or times out
+        } finally {
+          clearTimeout(timeoutId);
         }
       }
 
