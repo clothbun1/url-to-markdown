@@ -62,6 +62,134 @@
     return `$${amount.toFixed(4)}`;
   };
 
+  const CONTEXT_WINDOWS = [
+    {
+      id: "128k",
+      label: "128K Window",
+      sublabel: "GPT-4o / Mini / Local Models",
+      limit: 128000,
+    },
+    {
+      id: "200k",
+      label: "200K Window",
+      sublabel: "Claude Standard / Long-Context Threshold",
+      limit: 200000,
+    },
+    {
+      id: "1m",
+      label: "1M Window",
+      sublabel: "Gemini / Flagship Long-Context",
+      limit: 1000000,
+    },
+  ];
+
+  function getContextFitStyle(pct) {
+    if (pct > 85) {
+      return {
+        barClasses: ["bg-rose-500", "dark:bg-rose-400"],
+        textClasses: ["text-rose-700", "dark:text-rose-300"],
+      };
+    }
+    if (pct >= 50) {
+      return {
+        barClasses: ["bg-amber-500", "dark:bg-amber-400"],
+        textClasses: ["text-amber-700", "dark:text-amber-300"],
+      };
+    }
+    return {
+      barClasses: ["bg-emerald-500", "dark:bg-emerald-400"],
+      textClasses: ["text-emerald-700", "dark:text-emerald-300"],
+    };
+  }
+
+  function renderContextWindowMeter(container, hintEl, tokenCount) {
+    if (!container) return;
+    const tokens = Math.max(0, Number(tokenCount) || 0);
+
+    if (!container.dataset.initialized) {
+      container.innerHTML = "";
+      CONTEXT_WINDOWS.forEach((tier) => {
+        const card = document.createElement("div");
+        card.dataset.tierId = tier.id;
+        card.className =
+          "rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-3.5 py-2.5";
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">${tier.label}</span>
+            <div class="flex items-center gap-1.5">
+              <span data-role="exceeds" class="hidden rounded-full bg-rose-100 dark:bg-rose-950/80 border border-rose-200 dark:border-rose-800 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300 leading-none">
+                Exceeds limit
+              </span>
+              <span data-role="pct" class="text-xs font-bold tabular-nums">0%</span>
+            </div>
+          </div>
+          <div class="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div data-role="bar" class="h-full rounded-full transition-all duration-300 ease-out" style="width: 0%;"></div>
+          </div>
+          <p class="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate" title="${tier.sublabel} (${fmtInt(tier.limit)} tokens)">
+            ${fmtInt(tier.limit)} tokens &bull; ${tier.sublabel}
+          </p>
+        `;
+        container.appendChild(card);
+      });
+      container.dataset.initialized = "1";
+    }
+
+    const allBarClasses = [
+      "bg-emerald-500", "dark:bg-emerald-400",
+      "bg-amber-500", "dark:bg-amber-400",
+      "bg-rose-500", "dark:bg-rose-400",
+    ];
+    const allTextClasses = [
+      "text-emerald-700", "dark:text-emerald-300",
+      "text-amber-700", "dark:text-amber-300",
+      "text-rose-700", "dark:text-rose-300",
+    ];
+
+    let maxPct = 0;
+    CONTEXT_WINDOWS.forEach((tier) => {
+      const card = container.querySelector(`[data-tier-id="${tier.id}"]`);
+      if (!card) return;
+      const pct = tokens > 0 ? (tokens / tier.limit) * 100 : 0;
+      if (pct > maxPct) maxPct = pct;
+
+      const exceeds = tokens > tier.limit;
+      const barWidth = tokens === 0 ? 0 : Math.min(100, Math.max(pct, 1.5));
+      const pctLabel = tokens === 0 ? "0%" : pct < 0.1 ? "<0.1%" : `${pct.toFixed(1)}%`;
+      const style = getContextFitStyle(pct);
+
+      const barEl = card.querySelector('[data-role="bar"]');
+      const pctEl = card.querySelector('[data-role="pct"]');
+      const exceedsEl = card.querySelector('[data-role="exceeds"]');
+
+      barEl.classList.remove(...allBarClasses);
+      barEl.classList.add(...style.barClasses);
+      barEl.style.width = `${barWidth.toFixed(2)}%`;
+
+      pctEl.classList.remove(...allTextClasses);
+      pctEl.classList.add(...style.textClasses);
+      pctEl.textContent = pctLabel;
+
+      exceedsEl.classList.toggle("hidden", !exceeds);
+    });
+
+    if (hintEl) {
+      hintEl.classList.remove(...allTextClasses, "text-slate-500", "dark:text-slate-400");
+      if (tokens === 0) {
+        hintEl.textContent = "";
+      } else if (maxPct > 85) {
+        hintEl.textContent = "Tight or exceeds 128K+ — consider chunking / RAG export";
+        hintEl.classList.add("text-rose-700", "dark:text-rose-300");
+      } else if (maxPct >= 50) {
+        hintEl.textContent = "Getting tight on smaller windows";
+        hintEl.classList.add("text-amber-700", "dark:text-amber-300");
+      } else {
+        hintEl.textContent = "Fits comfortably across all context windows";
+        hintEl.classList.add("text-emerald-700", "dark:text-emerald-300");
+      }
+    }
+  }
+
   function renderCostCards(container, costs) {
     container.innerHTML = "";
     (costs || []).forEach((item) => {
@@ -214,6 +342,9 @@
   const statWords = document.getElementById("stat-words");
   const statChars = document.getElementById("stat-chars");
   const statRawChars = document.getElementById("stat-raw-chars");
+  const shareSingleSavingsBtn = document.getElementById("share-single-savings-btn");
+  const singleContextHint = document.getElementById("single-context-hint");
+  const singleContextMeter = document.getElementById("single-context-meter");
   const costCardsEl = document.getElementById("cost-cards");
 
   const tabRaw = document.getElementById("tab-raw");
@@ -255,6 +386,8 @@
   let singleCountSeq = 0;
   let currentMarkdown = "";
   let currentTitle = "converted-page";
+  let currentRawTitle = "";
+  let currentSingleSavingsPct = 0;
   let copyTimeout = null;
   let loadingInterval = null;
 
@@ -314,6 +447,7 @@
   }
 
   function renderSingleStatsAndCosts(stats, costs) {
+    currentSingleSavingsPct = stats?.savings_percent ?? 0;
     tokenizerLabelEl.textContent = stats.tokenizer || "";
     statMdTokens.textContent = fmtInt(stats.markdown_tokens);
     statRawTokens.textContent = `Raw HTML: ${fmtInt(stats.raw_html_tokens)}`;
@@ -322,6 +456,7 @@
     statWords.textContent = fmtInt(stats.word_count);
     statChars.textContent = fmtInt(stats.char_count);
     statRawChars.textContent = `Raw HTML: ${fmtInt(stats.raw_char_count)}`;
+    renderContextWindowMeter(singleContextMeter, singleContextHint, stats.markdown_tokens);
     renderCostCards(costCardsEl, costs);
   }
 
@@ -405,7 +540,8 @@
     originalSingleUrl = data.final_url || data.url || "";
     originalSingleStats = data.stats || {};
     originalSingleCosts = data.costs || [];
-    currentTitle = data.title || "converted-page";
+    currentRawTitle = (data.title || "").trim();
+    currentTitle = currentRawTitle || "converted-page";
 
     pageTitleEl.textContent = currentTitle;
     sourceLinkEl.textContent = originalSingleUrl;
@@ -415,6 +551,219 @@
     resultsSection.classList.remove("hidden");
     applySingleCleaning();
   }
+
+  const HISTORY_STORAGE_KEY = "url2md_history";
+  const MAX_HISTORY_ITEMS = 10;
+  const recentHistorySection = document.getElementById("recent-history-section");
+  const toggleHistoryBtn = document.getElementById("toggle-history-btn");
+  const historyChevron = document.getElementById("history-chevron");
+  const recentHistoryHeading = document.getElementById("recent-history-heading");
+  const clearHistoryBtn = document.getElementById("clear-history-btn");
+  const recentHistoryBody = document.getElementById("recent-history-body");
+
+  let isHistoryCollapsed = false;
+
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function persistHistory(items) {
+    const working = items.slice(0, MAX_HISTORY_ITEMS);
+    while (working.length > 0) {
+      try {
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(working));
+        return working;
+      } catch {
+        // QuotaExceededError (or storage restriction): drop oldest item and retry
+        working.pop();
+      }
+    }
+    return loadHistory();
+  }
+
+  function formatRelativeTime(timestamp) {
+    const diffSec = Math.max(0, Math.floor((Date.now() - (Number(timestamp) || 0)) / 1000));
+    if (diffSec < 60) return "Just now";
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} min${diffMin === 1 ? "" : "s"} ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr} hour${diffHr === 1 ? "" : "s"} ago`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay === 1) return "Yesterday";
+    if (diffDay < 30) return `${diffDay} days ago`;
+    return new Date(timestamp).toLocaleDateString();
+  }
+
+  function extractDomain(url) {
+    try {
+      return new URL(url).hostname || url;
+    } catch {
+      return url || "";
+    }
+  }
+
+  function buildEstimatedCosts(markdownTokens, rawHtmlTokens) {
+    const pricing = [
+      { model: "Gemini 2.5 Pro", price_per_1m: 1.25 },
+      { model: "GPT-4o", price_per_1m: 2.5 },
+      { model: "Claude 3.7 Sonnet", price_per_1m: 3.0 },
+    ];
+    return pricing.map((tier) => ({
+      model: tier.model,
+      price_per_1m: tier.price_per_1m,
+      estimated_cost_usd: (markdownTokens / 1000000) * tier.price_per_1m,
+      raw_html_cost_usd: (rawHtmlTokens / 1000000) * tier.price_per_1m,
+    }));
+  }
+
+  function syncHistoryCollapseUI() {
+    recentHistoryBody.classList.toggle("hidden", isHistoryCollapsed);
+    toggleHistoryBtn.setAttribute("aria-expanded", String(!isHistoryCollapsed));
+    historyChevron.classList.toggle("-rotate-90", isHistoryCollapsed);
+  }
+
+  function restoreFromHistory(item) {
+    if (!item) return;
+    setAppMode("single");
+    hideError();
+    urlParamProNotice.classList.add("hidden");
+    urlInput.value = item.url || "";
+
+    const markdown = item.markdown || "";
+    const tokens = Number(item.tokens) || 0;
+    const rawTokens = Number(item.raw_html_tokens) || 0;
+    const tokensSaved = rawTokens > 0 ? Math.max(0, rawTokens - tokens) : 0;
+    const wordCount = markdown.trim() ? markdown.trim().split(/\s+/).length : 0;
+
+    renderResults({
+      url: item.url || "",
+      final_url: item.url || "",
+      title: item.title || extractDomain(item.url),
+      markdown,
+      stats: {
+        markdown_tokens: tokens,
+        raw_html_tokens: rawTokens,
+        tokens_saved: tokensSaved,
+        savings_percent: Number(item.savings_pct) || 0,
+        word_count: wordCount,
+        char_count: markdown.length,
+        raw_char_count: Number(item.raw_char_count) || 0,
+        tokenizer: "tiktoken (o200k_base)",
+      },
+      costs: buildEstimatedCosts(tokens, rawTokens),
+    });
+  }
+
+  function renderHistoryList() {
+    const history = loadHistory();
+    if (!history.length) {
+      recentHistorySection.classList.add("hidden");
+      recentHistoryBody.innerHTML = "";
+      recentHistoryHeading.textContent = "Recent Conversions (0)";
+      return;
+    }
+
+    recentHistorySection.classList.remove("hidden");
+    recentHistoryHeading.textContent = `Recent Conversions (${history.length})`;
+    recentHistoryBody.innerHTML = "";
+
+    history.forEach((item) => {
+      const row = document.createElement("div");
+      row.className =
+        "flex items-center justify-between gap-2 px-4 sm:px-6 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition";
+
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-left";
+      selectBtn.innerHTML = `
+        <div class="min-w-0 flex items-center gap-2">
+          <span data-role="title" class="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 truncate"></span>
+          <span data-role="domain" class="shrink-0 text-[11px] font-mono text-slate-400 dark:text-slate-500"></span>
+        </div>
+        <div class="shrink-0 flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+          <span data-role="tokens" class="font-medium text-indigo-600 dark:text-indigo-400"></span>
+          <span aria-hidden="true">&bull;</span>
+          <span data-role="time"></span>
+        </div>
+      `;
+      selectBtn.querySelector('[data-role="title"]').textContent = item.title || extractDomain(item.url) || "Untitled";
+      selectBtn.querySelector('[data-role="domain"]').textContent = extractDomain(item.url);
+      selectBtn.querySelector('[data-role="tokens"]').textContent = `${fmtInt(item.tokens)} tokens`;
+      selectBtn.querySelector('[data-role="time"]').textContent = formatRelativeTime(item.timestamp);
+      selectBtn.addEventListener("click", () => restoreFromHistory(item));
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.title = "Remove from history";
+      removeBtn.setAttribute("aria-label", `Remove ${item.title || item.url} from history`);
+      removeBtn.className =
+        "shrink-0 rounded-lg p-1 text-slate-400 hover:text-rose-600 dark:text-slate-500 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm leading-none transition";
+      removeBtn.textContent = "×";
+      removeBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const updated = loadHistory().filter((entry) => entry.id !== item.id);
+        if (!updated.length) {
+          try {
+            localStorage.removeItem(HISTORY_STORAGE_KEY);
+          } catch {
+            // Ignore storage failure
+          }
+        } else {
+          persistHistory(updated);
+        }
+        renderHistoryList();
+      });
+
+      row.appendChild(selectBtn);
+      row.appendChild(removeBtn);
+      recentHistoryBody.appendChild(row);
+    });
+
+    syncHistoryCollapseUI();
+  }
+
+  function saveConversionToHistory(data) {
+    if (!data || !data.markdown) return;
+    const entryUrl = data.final_url || data.url || "";
+    if (!entryUrl) return;
+
+    const newItem = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      url: entryUrl,
+      title: (data.title || "").trim() || extractDomain(entryUrl),
+      markdown: data.markdown,
+      raw_html_tokens: Number(data.stats?.raw_html_tokens) || 0,
+      raw_char_count: Number(data.stats?.raw_char_count) || 0,
+      tokens: Number(data.stats?.markdown_tokens) || 0,
+      savings_pct: Number(data.stats?.savings_percent) || 0,
+      timestamp: Date.now(),
+    };
+
+    const existing = loadHistory().filter((item) => item.url !== entryUrl);
+    persistHistory([newItem, ...existing]);
+    renderHistoryList();
+  }
+
+  toggleHistoryBtn.addEventListener("click", () => {
+    isHistoryCollapsed = !isHistoryCollapsed;
+    syncHistoryCollapseUI();
+  });
+
+  clearHistoryBtn.addEventListener("click", () => {
+    try {
+      localStorage.removeItem(HISTORY_STORAGE_KEY);
+    } catch {
+      // Ignore storage failure
+    }
+    renderHistoryList();
+  });
 
   async function convertUrl(url) {
     hideError();
@@ -434,6 +783,7 @@
       }
 
       renderResults(data);
+      saveConversionToHistory(data);
     } catch {
       showError("Could not reach the local backend server. Make sure the server is still running.");
     } finally {
@@ -479,18 +829,66 @@
     applySingleCleaning();
   });
 
+  const COPY_PRESET_STORAGE = "url2md_copy_preset";
+  const COPY_PROMPT_PRESETS = {
+    raw: "",
+    summarize:
+      "Summarize the following content into a concise overview followed by 5\u20137 key bullet points:\n\n---\n\n",
+    facts:
+      "Extract all key facts, statistics, dates, names, and concrete claims from the following content as a structured list:\n\n---\n\n",
+    critique:
+      "Critically analyze the following content. Highlight the main thesis, strongest arguments, potential biases, and missing evidence:\n\n---\n\n",
+  };
+  const singleCopyPreset = document.getElementById("single-copy-preset");
+  const batchCopyPreset = document.getElementById("batch-copy-preset");
+
+  let selectedCopyPreset = "raw";
+  try {
+    const savedPreset = localStorage.getItem(COPY_PRESET_STORAGE);
+    if (savedPreset && Object.prototype.hasOwnProperty.call(COPY_PROMPT_PRESETS, savedPreset)) {
+      selectedCopyPreset = savedPreset;
+    }
+  } catch {
+    // Ignore storage read failure
+  }
+
+  function syncCopyPresetUI(preset) {
+    selectedCopyPreset = Object.prototype.hasOwnProperty.call(COPY_PROMPT_PRESETS, preset) ? preset : "raw";
+    if (singleCopyPreset) singleCopyPreset.value = selectedCopyPreset;
+    if (batchCopyPreset) batchCopyPreset.value = selectedCopyPreset;
+  }
+
+  function handleCopyPresetChange(event) {
+    syncCopyPresetUI(event.target.value);
+    try {
+      localStorage.setItem(COPY_PRESET_STORAGE, selectedCopyPreset);
+    } catch {
+      // Ignore storage write failure
+    }
+  }
+
+  if (singleCopyPreset) singleCopyPreset.addEventListener("change", handleCopyPresetChange);
+  if (batchCopyPreset) batchCopyPreset.addEventListener("change", handleCopyPresetChange);
+  syncCopyPresetUI(selectedCopyPreset);
+
+  function applyCopyPromptPreset(markdownText) {
+    const prefix = COPY_PROMPT_PRESETS[selectedCopyPreset] || "";
+    return `${prefix}${markdownText || ""}`;
+  }
+
   copyBtn.addEventListener("click", async () => {
     if (!currentMarkdown) return;
-    try {
-      await navigator.clipboard.writeText(currentMarkdown);
-      copyLabel.textContent = "Copied!";
-      if (copyTimeout) clearTimeout(copyTimeout);
-      copyTimeout = setTimeout(() => {
-        copyLabel.textContent = "Copy Markdown";
-      }, 1800);
-    } catch {
+    const textToCopy = applyCopyPromptPreset(currentMarkdown);
+    const copied = await copyTextWithFallback(textToCopy);
+    if (!copied) {
       showError("Clipboard access was denied by your browser. You can select and copy from the Raw Markdown tab.");
+      return;
     }
+    copyLabel.textContent = "Copied!";
+    if (copyTimeout) clearTimeout(copyTimeout);
+    copyTimeout = setTimeout(() => {
+      copyLabel.textContent = "Copy Markdown";
+    }, 2000);
   });
 
   downloadBtn.addEventListener("click", () => {
@@ -565,6 +963,9 @@
   const batchStatSavingsPct = document.getElementById("batch-stat-savings-pct");
   const batchStatWords = document.getElementById("batch-stat-words");
   const batchStatChars = document.getElementById("batch-stat-chars");
+  const shareBatchSavingsBtn = document.getElementById("share-batch-savings-btn");
+  const batchContextHint = document.getElementById("batch-context-hint");
+  const batchContextMeter = document.getElementById("batch-context-meter");
   const batchCostCards = document.getElementById("batch-cost-cards");
 
   const copyCombinedBtn = document.getElementById("copy-combined-btn");
@@ -591,6 +992,8 @@
   let currentBatchResults = [];
   let batchRowRefs = [];
   let batchCountSeq = 0;
+  let currentBatchSucceeded = 0;
+  let currentBatchSavingsPct = 0;
   let batchCopyTimeout = null;
   let proAccessKey = localStorage.getItem(PRO_KEY_STORAGE) || "";
   let isPro = false;
@@ -1027,6 +1430,8 @@
   }
 
   function renderBatchSummary(summary) {
+    currentBatchSucceeded = summary.total_succeeded || 0;
+    currentBatchSavingsPct = summary.savings_percent || 0;
     batchStatSucceeded.textContent = fmtInt(summary.total_succeeded);
     batchStatFailed.textContent = `${fmtInt(summary.total_failed)} failed out of ${fmtInt(summary.total_urls)}`;
     batchStatTokens.textContent = fmtInt(summary.total_markdown_tokens);
@@ -1036,9 +1441,11 @@
     batchStatWords.textContent = fmtInt(summary.total_word_count);
     batchStatChars.textContent = `${fmtInt(summary.total_char_count)} chars`;
 
+    renderContextWindowMeter(batchContextMeter, batchContextHint, summary.total_markdown_tokens);
     renderCostCards(batchCostCards, summary.estimated_costs || []);
 
     const hasSucceeded = (summary.total_succeeded || 0) > 0;
+    shareBatchSavingsBtn.disabled = !hasSucceeded;
     copyCombinedBtn.disabled = !hasSucceeded;
     downloadCombinedBtn.disabled = !hasSucceeded;
     downloadZipBtn.disabled = !hasSucceeded;
@@ -1474,12 +1881,17 @@
     try {
       const resp = await fetchBatchExport("/api/batch/export/markdown");
       const combinedText = await resp.text();
-      await navigator.clipboard.writeText(combinedText);
+      const textToCopy = applyCopyPromptPreset(combinedText);
+      const copied = await copyTextWithFallback(textToCopy);
+      if (!copied) {
+        showBatchError("Could not copy combined Markdown to clipboard.");
+        return;
+      }
       copyCombinedLabel.textContent = "Copied!";
       if (batchCopyTimeout) clearTimeout(batchCopyTimeout);
       batchCopyTimeout = setTimeout(() => {
         copyCombinedLabel.textContent = "Copy Combined Markdown";
-      }, 1800);
+      }, 2000);
     } catch (err) {
       showBatchError(err.message || "Could not copy combined Markdown to clipboard.");
     }
@@ -1509,6 +1921,83 @@
     }
   });
 
+  async function copyTextWithFallback(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall back to execCommand when Clipboard API is blocked
+      }
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    document.body.removeChild(ta);
+    return copied;
+  }
+
+  function getSiteUrl() {
+    return window.location.origin && window.location.origin !== "null"
+      ? window.location.origin
+      : "https://url-to-markdown-noon.onrender.com";
+  }
+
+  function getSingleShareLabel() {
+    if (currentRawTitle) return currentRawTitle;
+    try {
+      return new URL(originalSingleUrl).hostname || "this webpage";
+    } catch {
+      return "this webpage";
+    }
+  }
+
+  function bindShareSavingsButton(button, getSnippet) {
+    if (!button) return;
+    const shareIcon = button.querySelector("[data-share-icon]");
+    const checkIcon = button.querySelector("[data-check-icon]");
+    const labelEl = button.querySelector("[data-share-label]");
+    let resetTimer = null;
+
+    button.addEventListener("click", async () => {
+      const snippet = getSnippet();
+      if (!snippet) return;
+      const ok = await copyTextWithFallback(snippet);
+      if (!ok) return;
+
+      if (shareIcon) shareIcon.classList.add("hidden");
+      if (checkIcon) checkIcon.classList.remove("hidden");
+      if (labelEl) labelEl.textContent = "Copied!";
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        if (shareIcon) shareIcon.classList.remove("hidden");
+        if (checkIcon) checkIcon.classList.add("hidden");
+        if (labelEl) labelEl.textContent = "Share Savings";
+      }, 2000);
+    });
+  }
+
+  bindShareSavingsButton(shareSingleSavingsBtn, () => {
+    const label = getSingleShareLabel();
+    return `Cleaned "${label}" into LLM-ready Markdown and cut tokens by ${currentSingleSavingsPct}% using ${getSiteUrl()}`;
+  });
+
+  bindShareSavingsButton(shareBatchSavingsBtn, () => {
+    if (currentBatchSucceeded <= 0) return "";
+    return `Cleaned ${currentBatchSucceeded} webpages into LLM-ready Markdown and cut tokens by ${currentBatchSavingsPct}% using ${getSiteUrl()}`;
+  });
+
   async function initApp() {
     const params = new URLSearchParams(window.location.search);
     const rawParamUrl = params.get("url");
@@ -1520,6 +2009,7 @@
     }
 
     syncProUI();
+    renderHistoryList();
     if (proAccessKey) {
       await verifyProKey(proAccessKey, { silent: true });
     }

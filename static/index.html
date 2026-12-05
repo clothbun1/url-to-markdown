@@ -287,7 +287,22 @@
               <h2 id="page-title" class="text-lg font-semibold text-slate-900 dark:text-white truncate">Converted Page</h2>
               <a id="source-link" href="#" target="_blank" rel="noopener noreferrer" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline break-all"></a>
             </div>
-            <span id="tokenizer-label" class="self-start sm:self-auto text-xs text-slate-500 dark:text-slate-400 font-mono whitespace-nowrap rounded-md bg-slate-100 dark:bg-slate-800 px-2.5 py-1"></span>
+            <div class="flex items-center gap-2 self-start sm:self-auto">
+              <span id="tokenizer-label" class="text-xs text-slate-500 dark:text-slate-400 font-mono whitespace-nowrap rounded-md bg-slate-100 dark:bg-slate-800 px-2.5 py-1"></span>
+              <button
+                id="share-single-savings-btn"
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition whitespace-nowrap"
+              >
+                <svg data-share-icon class="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                  <path d="M13 4.5a2.5 2.5 0 11.702 1.737L6.97 9.604a2.518 2.518 0 010 .792l6.733 3.367a2.5 2.5 0 11-.671 1.341l-6.733-3.367a2.5 2.5 0 110-3.475l6.733-3.366A2.52 2.52 0 0113 4.5z" />
+                </svg>
+                <svg data-check-icon class="hidden h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                  <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" />
+                </svg>
+                <span data-share-label>Share Savings</span>
+              </button>
+            </div>
           </div>
 
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mt-4">
@@ -314,6 +329,16 @@
               <p id="stat-chars" class="mt-1 text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums">0</p>
               <p id="stat-raw-chars" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">Raw HTML: 0</p>
             </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Context Window Fit Meter
+              </h3>
+              <span id="single-context-hint" class="text-[11px] font-medium text-slate-500 dark:text-slate-400"></span>
+            </div>
+            <div id="single-context-meter" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
           </div>
 
           <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
@@ -370,17 +395,29 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <button
-                id="copy-btn"
-                type="button"
-                class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-sm transition"
-              >
-                <svg class="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 20 20" fill="currentColor">
-                  <path d="M7 3.5A1.5 1.5 0 018.5 2h3.879a1.5 1.5 0 011.06.44l3.122 3.12A1.5 1.5 0 0117 6.622V12.5a1.5 1.5 0 01-1.5 1.5h-1v-3.379a3 3 0 00-.879-2.121L10.5 5.379A3 3 0 008.379 4.5H7v-1z" />
-                  <path d="M4.5 6A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h7a1.5 1.5 0 001.5-1.5v-5.879a1.5 1.5 0 00-.44-1.06L9.44 6.439A1.5 1.5 0 008.378 6H4.5z" />
-                </svg>
-                <span id="copy-label">Copy Markdown</span>
-              </button>
+              <div class="flex items-center gap-1.5 flex-1 sm:flex-initial">
+                <button
+                  id="copy-btn"
+                  type="button"
+                  class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-sm transition"
+                >
+                  <svg class="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 20 20" fill="currentColor">
+                    <path d="M7 3.5A1.5 1.5 0 018.5 2h3.879a1.5 1.5 0 011.06.44l3.122 3.12A1.5 1.5 0 0117 6.622V12.5a1.5 1.5 0 01-1.5 1.5h-1v-3.379a3 3 0 00-.879-2.121L10.5 5.379A3 3 0 008.379 4.5H7v-1z" />
+                    <path d="M4.5 6A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h7a1.5 1.5 0 001.5-1.5v-5.879a1.5 1.5 0 00-.44-1.06L9.44 6.439A1.5 1.5 0 008.378 6H4.5z" />
+                  </svg>
+                  <span id="copy-label">Copy Markdown</span>
+                </button>
+                <select
+                  id="single-copy-preset"
+                  aria-label="Copy prompt preset"
+                  class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-sm transition max-w-[195px]"
+                >
+                  <option value="raw">Raw Markdown (Default)</option>
+                  <option value="summarize">Copy + Summarize Prompt</option>
+                  <option value="facts">Copy + Extract Key Facts Prompt</option>
+                  <option value="critique">Copy + Critique Prompt</option>
+                </select>
+              </div>
 
               <button
                 id="download-btn"
@@ -414,6 +451,32 @@
           </div>
         </section>
       </main>
+
+      <!-- Collapsible Recent Conversions History -->
+      <section id="recent-history-section" class="hidden mt-6 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
+        <div class="px-4 sm:px-6 py-3 flex items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800">
+          <button
+            id="toggle-history-btn"
+            type="button"
+            aria-expanded="true"
+            aria-controls="recent-history-body"
+            class="flex items-center gap-2 text-left text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+          >
+            <svg id="history-chevron" class="h-4 w-4 text-slate-500 dark:text-slate-400 transition-transform duration-200" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+            <span id="recent-history-heading">Recent Conversions (0)</span>
+          </button>
+          <button
+            id="clear-history-btn"
+            type="button"
+            class="text-xs font-medium text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition"
+          >
+            Clear History
+          </button>
+        </div>
+        <div id="recent-history-body" class="divide-y divide-slate-100 dark:divide-slate-800"></div>
+      </section>
     </div>
 
     <!-- ==================== BATCH & SITEMAP MODE ==================== -->
@@ -607,7 +670,22 @@
         <div id="batch-summary-card" class="hidden bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-4 sm:p-6 transition-colors">
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100 dark:border-slate-800">
             <h2 class="text-lg font-semibold text-slate-900 dark:text-white">Batch Conversion Summary</h2>
-            <span class="text-xs text-slate-500 dark:text-slate-400 font-mono">tiktoken (o200k_base)</span>
+            <div class="flex items-center gap-2 self-start sm:self-auto">
+              <span class="text-xs text-slate-500 dark:text-slate-400 font-mono">tiktoken (o200k_base)</span>
+              <button
+                id="share-batch-savings-btn"
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition whitespace-nowrap"
+              >
+                <svg data-share-icon class="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                  <path d="M13 4.5a2.5 2.5 0 11.702 1.737L6.97 9.604a2.518 2.518 0 010 .792l6.733 3.367a2.5 2.5 0 11-.671 1.341l-6.733-3.367a2.5 2.5 0 110-3.475l6.733-3.366A2.52 2.52 0 0113 4.5z" />
+                </svg>
+                <svg data-check-icon class="hidden h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                  <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" />
+                </svg>
+                <span data-share-label>Share Savings</span>
+              </button>
+            </div>
           </div>
 
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mt-4">
@@ -637,6 +715,16 @@
           </div>
 
           <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Batch Context Window Fit Meter
+              </h3>
+              <span id="batch-context-hint" class="text-[11px] font-medium text-slate-500 dark:text-slate-400"></span>
+            </div>
+            <div id="batch-context-meter" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
             <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2.5">
               Estimated Batch LLM Input API Cost (Clean Markdown vs. Raw HTML)
             </h3>
@@ -645,17 +733,29 @@
 
           <!-- Prominent Batch Export Action Buttons -->
           <div class="mt-5 pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
-            <button
-              id="copy-combined-btn"
-              type="button"
-              class="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition"
-            >
-              <svg class="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 20 20" fill="currentColor">
-                <path d="M7 3.5A1.5 1.5 0 018.5 2h3.879a1.5 1.5 0 011.06.44l3.122 3.12A1.5 1.5 0 0117 6.622V12.5a1.5 1.5 0 01-1.5 1.5h-1v-3.379a3 3 0 00-.879-2.121L10.5 5.379A3 3 0 008.379 4.5H7v-1z" />
-                <path d="M4.5 6A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h7a1.5 1.5 0 001.5-1.5v-5.879a1.5 1.5 0 00-.44-1.06L9.44 6.439A1.5 1.5 0 008.378 6H4.5z" />
-              </svg>
-              <span id="copy-combined-label">Copy Combined Markdown</span>
-            </button>
+            <div class="flex items-center gap-1.5">
+              <button
+                id="copy-combined-btn"
+                type="button"
+                class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition"
+              >
+                <svg class="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M7 3.5A1.5 1.5 0 018.5 2h3.879a1.5 1.5 0 011.06.44l3.122 3.12A1.5 1.5 0 0117 6.622V12.5a1.5 1.5 0 01-1.5 1.5h-1v-3.379a3 3 0 00-.879-2.121L10.5 5.379A3 3 0 008.379 4.5H7v-1z" />
+                  <path d="M4.5 6A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h7a1.5 1.5 0 001.5-1.5v-5.879a1.5 1.5 0 00-.44-1.06L9.44 6.439A1.5 1.5 0 008.378 6H4.5z" />
+                </svg>
+                <span id="copy-combined-label">Copy Combined Markdown</span>
+              </button>
+              <select
+                id="batch-copy-preset"
+                aria-label="Batch copy prompt preset"
+                class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-sm transition max-w-[195px]"
+              >
+                <option value="raw">Raw Markdown (Default)</option>
+                <option value="summarize">Copy + Summarize Prompt</option>
+                <option value="facts">Copy + Extract Key Facts Prompt</option>
+                <option value="critique">Copy + Critique Prompt</option>
+              </select>
+            </div>
 
             <button
               id="download-combined-btn"
@@ -923,6 +1023,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=12"></script>
 </body>
 </html>
