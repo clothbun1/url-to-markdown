@@ -6,7 +6,7 @@ import math
 import re
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 
 import httpx
 import tiktoken
@@ -14,6 +14,17 @@ from bs4 import BeautifulSoup, Tag
 from markdownify import MarkdownConverter
 from readability import Document
 
+
+WIKIMEDIA_USER_AGENT = (
+    "URLToMarkdown/1.0 "
+    "(https://url-to-markdown-noon.onrender.com; automated-markdown-converter)"
+)
+
+WIKIMEDIA_HEADERS = {
+    "User-Agent": WIKIMEDIA_USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 BROWSER_HEADERS = {
     "User-Agent": (
@@ -32,6 +43,30 @@ BROWSER_HEADERS = {
     "Sec-Fetch-Mode": "navigate",
     "Sec-Fetch-Site": "none",
     "Sec-Fetch-User": "?1",
+}
+
+RETRY_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/134.0.0.0 Safari/537.36"
+    ),
+    "Accept": (
+        "text/html,application/xhtml+xml,application/xml;q=0.9,"
+        "image/avif,image/webp,image/apng,*/*;q=0.8"
+    ),
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Upgrade-Insecure-Requests": "1",
+    "Cache-Control": "max-age=0",
+    "Sec-CH-UA": '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"',
+    "Sec-CH-UA-Mobile": "?0",
+    "Sec-CH-UA-Platform": '"Windows"',
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "cross-site",
+    "Sec-Fetch-User": "?1",
+    "Referer": "https://www.google.com/",
 }
 
 CLUTTER_TAGS = {
@@ -171,16 +206,59 @@ def validate_url(raw_url: str) -> str:
     return url
 
 
-async def fetch_html(url: str) -> tuple[str, str]:
-    """Fetch HTML from the target URL using realistic browser headers."""
-    timeout = httpx.Timeout(15.0, connect=10.0)
+def _is_wikimedia_url(url: str) -> bool:
+    """Return True if the URL targets wikipedia.org or wikimedia.org."""
+    hostname = (urlparse(url).hostname or "").lower().strip(".")
+    return (
+        hostname == "wikipedia.org"
+        or hostname.endswith(".wikipedia.org")
+        or hostname == "wikimedia.org"
+        or hostname.endswith(".wikimedia.org")
+    )
+
+
+def _build_wikipedia_rest_url(url: str) -> tuple[str, str] | None:
+    """Build Wikipedia's REST v1 HTML endpoint and canonical page URL, if applicable."""
+    parsed = urlparse(url)
+    hostname = (parsed.hostname or "").lower().strip(".")
+    if not hostname.endswith(".wikipedia.org"):
+        return None
+
+    subdomain = hostname[: -len(".wikipedia.org")]
+    if subdomain.endswith(".m"):
+        subdomain = subdomain[:-2]
+    if not subdomain or "." in subdomain or subdomain == "www":
+        return None
+
+    if parsed.path.startswith("/wiki/"):
+        raw_title = parsed.path[len("/wiki/") :].strip("/")
+    elif parsed.path == "/w/index.php":
+        raw_title = parse_qs(parsed.query).get("title", [""])[0].strip()
+    else:
+        raw_title = ""
+
+    if not raw_title:
+        return None
+
+    encoded_title = quote(unquote(raw_title), safe=":()_-.,")
+    rest_url = f"https://{subdomain}.wikipedia.org/api/rest_v1/page/html/{encoded_title}"
+    canonical_url = f"https://{subdomain}.wikipedia.org/wiki/{encoded_title}"
+    return rest_url, canonical_url
+
+
+async def _perform_get(
+    url: str,
+    headers: dict[str, str],
+    timeout: httpx.Timeout,
+) -> httpx.Response:
+    """Execute an HTTP GET request and map transport failures to ConversionError."""
     try:
         async with httpx.AsyncClient(
-            headers=BROWSER_HEADERS,
+            headers=headers,
             follow_redirects=True,
             timeout=timeout,
         ) as client:
-            response = await client.get(url)
+            return await client.get(url)
     except httpx.TimeoutException as exc:
         raise ConversionError(
             "The request timed out after 15 seconds. The website may be slow or unreachable.",
@@ -196,6 +274,27 @@ async def fetch_html(url: str) -> tuple[str, str]:
             f"Could not connect to the website: {exc}",
             status_code=502,
         ) from exc
+
+
+async def fetch_html(url: str) -> tuple[str, str]:
+    """Fetch HTML from the target URL with Wikimedia compliance and 403 fallbacks."""
+    timeout = httpx.Timeout(15.0, connect=10.0)
+    is_wikimedia = _is_wikimedia_url(url)
+    initial_headers = WIKIMEDIA_HEADERS if is_wikimedia else BROWSER_HEADERS
+
+    response = await _perform_get(url, initial_headers, timeout)
+    final_url = str(response.url)
+
+    if response.status_code == 403:
+        if is_wikimedia:
+            rest_info = _build_wikipedia_rest_url(url)
+            if rest_info is not None:
+                rest_url, canonical_url = rest_info
+                response = await _perform_get(rest_url, WIKIMEDIA_HEADERS, timeout)
+                final_url = canonical_url
+        else:
+            response = await _perform_get(url, RETRY_BROWSER_HEADERS, timeout)
+            final_url = str(response.url)
 
     status = response.status_code
     if status in (401, 403):
@@ -253,7 +352,7 @@ async def fetch_html(url: str) -> tuple[str, str]:
             status_code=422,
         )
 
-    return html, str(response.url)
+    return html, final_url
 
 
 def _extract_code_language(el: Tag) -> str:
