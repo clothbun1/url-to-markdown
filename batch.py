@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import io
 import json
 import os
+import random
 import re
 import time
 import zipfile
@@ -32,8 +34,10 @@ DEFAULT_PRO_ACCESS_KEYS = "PRO-DEMO-123"
 DEFAULT_GUMROAD_PRODUCT_ID = "aW16cq7s65os_3wOe8XsXQ=="
 GUMROAD_VERIFY_URL = "https://api.gumroad.com/v2/licenses/verify"
 GUMROAD_CACHE_TTL_SECONDS = 3600
-MAX_CONCURRENCY = 5
-PER_URL_TIMEOUT_SECONDS = 15.0
+MAX_CONCURRENCY = 4
+PER_URL_TIMEOUT_SECONDS = 45.0
+DOMAIN_DELAY_MIN_SECONDS = 1.5
+DOMAIN_DELAY_MAX_SECONDS = 2.5
 KEEP_ALIVE_INTERVAL_SECONDS = 10.0
 MAX_CHILD_SITEMAPS = 30
 
@@ -411,37 +415,68 @@ def _failed_result(url: str, error: str) -> dict[str, Any]:
     }
 
 
-async def _convert_one_url(url: str, semaphore: asyncio.Semaphore) -> dict[str, Any]:
-    """Convert a single URL under a concurrency semaphore and strict per-URL timeout."""
-    async with semaphore:
-        try:
-            res = await asyncio.wait_for(
-                convert_url_to_markdown(url),
-                timeout=PER_URL_TIMEOUT_SECONDS,
-            )
-            return {
-                "url": res.url,
-                "final_url": res.final_url,
-                "title": res.title,
-                "status": "success",
-                "error": None,
-                "markdown": res.markdown,
-                "markdown_tokens": res.stats["markdown_tokens"],
-                "raw_html_tokens": res.stats["raw_html_tokens"],
-                "tokens_saved": res.stats["tokens_saved"],
-                "savings_percent": res.stats["savings_percent"],
-                "word_count": res.stats["word_count"],
-                "char_count": res.stats["char_count"],
-            }
-        except asyncio.TimeoutError:
-            return _failed_result(
-                url,
-                f"Request timed out after {int(PER_URL_TIMEOUT_SECONDS)} seconds.",
-            )
-        except ConversionError as exc:
-            return _failed_result(url, exc.message)
-        except Exception as exc:
-            return _failed_result(url, f"Unexpected error: {exc}")
+class _DomainThrottler:
+    """Enforce per-hostname random delays (1.5s–2.5s) across concurrent batch tasks."""
+
+    def __init__(self) -> None:
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._last_request_at: dict[str, float] = {}
+
+    @contextlib.asynccontextmanager
+    async def throttle(self, url: str):
+        """Serialize same-domain requests with a 1.5–2.5s random gap between calls."""
+        domain = (urlparse(url).netloc or "").lower()
+        lock = self._locks.setdefault(domain, asyncio.Lock())
+        async with lock:
+            last = self._last_request_at.get(domain)
+            if last is not None:
+                delay = random.uniform(DOMAIN_DELAY_MIN_SECONDS, DOMAIN_DELAY_MAX_SECONDS)
+                wait_seconds = (last + delay) - time.monotonic()
+                if wait_seconds > 0:
+                    await asyncio.sleep(wait_seconds)
+            try:
+                yield
+            finally:
+                self._last_request_at[domain] = time.monotonic()
+
+
+async def _convert_one_url(
+    url: str,
+    semaphore: asyncio.Semaphore,
+    throttler: _DomainThrottler | None = None,
+) -> dict[str, Any]:
+    """Convert a single URL with per-domain throttling, semaphore cap, and timeout isolation."""
+    ctx = throttler.throttle(url) if throttler is not None else contextlib.nullcontext()
+    async with ctx:
+        async with semaphore:
+            try:
+                res = await asyncio.wait_for(
+                    convert_url_to_markdown(url),
+                    timeout=PER_URL_TIMEOUT_SECONDS,
+                )
+                return {
+                    "url": res.url,
+                    "final_url": res.final_url,
+                    "title": res.title,
+                    "status": "success",
+                    "error": None,
+                    "markdown": res.markdown,
+                    "markdown_tokens": res.stats["markdown_tokens"],
+                    "raw_html_tokens": res.stats["raw_html_tokens"],
+                    "tokens_saved": res.stats["tokens_saved"],
+                    "savings_percent": res.stats["savings_percent"],
+                    "word_count": res.stats["word_count"],
+                    "char_count": res.stats["char_count"],
+                }
+            except asyncio.TimeoutError:
+                return _failed_result(
+                    url,
+                    f"Request timed out after {int(PER_URL_TIMEOUT_SECONDS)} seconds.",
+                )
+            except ConversionError as exc:
+                return _failed_result(url, exc.message)
+            except Exception as exc:
+                return _failed_result(url, f"Unexpected error: {exc}")
 
 
 def _compute_batch_summary(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -482,10 +517,11 @@ def _compute_batch_summary(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 async def convert_batch(raw_urls: list[str], is_pro: bool = True) -> dict[str, Any]:
-    """Convert up to 50 URLs concurrently with timeouts and error isolation."""
+    """Convert up to 50 URLs concurrently with per-domain throttling, timeouts, and error isolation."""
     unique_urls = validate_batch_urls(raw_urls, is_pro=True)
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
-    results = await asyncio.gather(*[_convert_one_url(u, semaphore) for u in unique_urls])
+    throttler = _DomainThrottler()
+    results = await asyncio.gather(*[_convert_one_url(u, semaphore, throttler) for u in unique_urls])
     summary = _compute_batch_summary(results)
     return {"results": results, "summary": summary}
 
@@ -494,11 +530,12 @@ async def stream_batch(unique_urls: list[str]) -> AsyncIterator[str]:
     """Yield SSE events as each URL finishes, with periodic keep-alives and a final summary."""
     total_count = len(unique_urls)
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+    throttler = _DomainThrottler()
     queue: asyncio.Queue[tuple[int, dict[str, Any]]] = asyncio.Queue()
     ordered_results: list[dict[str, Any] | None] = [None] * total_count
 
     async def _worker(index: int, url: str) -> None:
-        result = await _convert_one_url(url, semaphore)
+        result = await _convert_one_url(url, semaphore, throttler)
         await queue.put((index, result))
 
     tasks = [asyncio.create_task(_worker(i, u)) for i, u in enumerate(unique_urls)]

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
+import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 
@@ -30,18 +34,19 @@ BROWSER_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/131.0.0.0 Safari/537.36"
+        "Chrome/134.0.0.0 Safari/537.36"
     ),
     "Accept": (
         "text/html,application/xhtml+xml,application/xml;q=0.9,"
-        "image/avif,image/webp,*/*;q=0.8"
+        "image/avif,image/webp,image/apng,*/*;q=0.8"
     ),
     "Accept-Language": "en-US,en;q=0.9",
     "DNT": "1",
     "Upgrade-Insecure-Requests": "1",
+    "Referer": "https://www.google.com/",
     "Sec-Fetch-Dest": "document",
     "Sec-Fetch-Mode": "navigate",
-    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-Site": "cross-site",
     "Sec-Fetch-User": "?1",
 }
 
@@ -124,10 +129,16 @@ _ENCODING = None
 class ConversionError(Exception):
     """User-facing error raised when a URL cannot be validated, fetched, or parsed."""
 
-    def __init__(self, message: str, status_code: int = 400) -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 400,
+        error_kind: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+        self.error_kind = error_kind
 
 
 @dataclass
@@ -246,39 +257,98 @@ def _build_wikipedia_rest_url(url: str) -> tuple[str, str] | None:
     return rest_url, canonical_url
 
 
+RETRYABLE_STATUS_CODES = {429, 503}
+MAX_FETCH_RETRIES = 2
+RETRY_BACKOFF_SECONDS = (2.0, 5.0)
+MAX_RETRY_AFTER_SECONDS = 10.0
+FETCH_TIMEOUT_SECONDS = 25.0
+MIN_READABLE_CHARS = 100
+FALLBACK_STRIP_TAGS = {"script", "style", "nav", "header", "footer", "aside"}
+
+
+def _parse_retry_after(header_value: str | None) -> float | None:
+    """Parse an HTTP Retry-After header (seconds or HTTP-date) into delay seconds."""
+    raw = (header_value or "").strip()
+    if not raw:
+        return None
+    try:
+        seconds = float(raw)
+        return seconds if seconds > 0 else None
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return delta if delta > 0 else None
+    except Exception:
+        return None
+
+
+def _compute_retry_delay(attempt: int, response: httpx.Response | None = None) -> float:
+    """Use Retry-After when <= 10s on HTTP 429, otherwise exponential backoff (2s, then 5s)."""
+    if response is not None and response.status_code == 429:
+        retry_after = _parse_retry_after(response.headers.get("retry-after"))
+        if retry_after is not None and retry_after <= MAX_RETRY_AFTER_SECONDS:
+            return retry_after
+    idx = min(attempt, len(RETRY_BACKOFF_SECONDS) - 1)
+    return RETRY_BACKOFF_SECONDS[idx]
+
+
 async def _perform_get(
     url: str,
     headers: dict[str, str],
     timeout: httpx.Timeout,
 ) -> httpx.Response:
-    """Execute an HTTP GET request and map transport failures to ConversionError."""
-    try:
-        async with httpx.AsyncClient(
-            headers=headers,
-            follow_redirects=True,
-            timeout=timeout,
-        ) as client:
-            return await client.get(url)
-    except httpx.TimeoutException as exc:
-        raise ConversionError(
-            "The request timed out after 15 seconds. The website may be slow or unreachable.",
-            status_code=504,
-        ) from exc
-    except httpx.TooManyRedirects as exc:
-        raise ConversionError(
-            "Too many redirects while trying to reach that URL.",
-            status_code=502,
-        ) from exc
-    except httpx.HTTPError as exc:
-        raise ConversionError(
-            f"Could not connect to the website: {exc}",
-            status_code=502,
-        ) from exc
+    """Execute an HTTP GET with automatic retries (up to 2x) on 429/503/timeouts/disconnects."""
+    for attempt in range(MAX_FETCH_RETRIES + 1):
+        try:
+            async with httpx.AsyncClient(
+                headers=headers,
+                follow_redirects=True,
+                timeout=timeout,
+            ) as client:
+                response = await client.get(url)
+        except httpx.TimeoutException as exc:
+            if attempt < MAX_FETCH_RETRIES:
+                await asyncio.sleep(_compute_retry_delay(attempt))
+                continue
+            raise ConversionError(
+                "The request timed out after 25 seconds. The website may be slow or unreachable.",
+                status_code=504,
+            ) from exc
+        except httpx.TooManyRedirects as exc:
+            raise ConversionError(
+                "Too many redirects while trying to reach that URL.",
+                status_code=502,
+            ) from exc
+        except (httpx.RemoteProtocolError, httpx.ReadError, httpx.CloseError) as exc:
+            if attempt < MAX_FETCH_RETRIES:
+                await asyncio.sleep(_compute_retry_delay(attempt))
+                continue
+            raise ConversionError(
+                f"Connection interrupted by the remote server: {exc}",
+                status_code=502,
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ConversionError(
+                f"Could not connect to the website: {exc}",
+                status_code=502,
+            ) from exc
+
+        if response.status_code in RETRYABLE_STATUS_CODES and attempt < MAX_FETCH_RETRIES:
+            await asyncio.sleep(_compute_retry_delay(attempt, response))
+            continue
+
+        return response
+
+    raise ConversionError("Failed to fetch the requested URL.", status_code=502)
 
 
 async def fetch_html(url: str) -> tuple[str, str]:
-    """Fetch HTML from the target URL with Wikimedia compliance and 403 fallbacks."""
-    timeout = httpx.Timeout(15.0, connect=10.0)
+    """Fetch HTML from the target URL with Wikimedia compliance, retries, and 403 fallbacks."""
+    timeout = httpx.Timeout(FETCH_TIMEOUT_SECONDS, connect=10.0)
     is_wikimedia = _is_wikimedia_url(url)
     initial_headers = WIKIMEDIA_HEADERS if is_wikimedia else BROWSER_HEADERS
 
@@ -302,6 +372,7 @@ async def fetch_html(url: str) -> tuple[str, str]:
             f"Access blocked (HTTP {status}): This website rejected the automated request "
             "or requires authentication/CAPTCHA.",
             status_code=422,
+            error_kind="http_403" if status == 403 else None,
         )
     if status == 404:
         raise ConversionError(
@@ -457,14 +528,20 @@ def extract_clean_markdown(html: str, final_url: str) -> tuple[str, str]:
     if raw_soup.title and raw_soup.title.string:
         page_title = " ".join(raw_soup.title.string.split())
 
-    doc = Document(html)
-    readability_title = (doc.short_title() or "").strip()
-    title = readability_title or page_title or urlparse(final_url).netloc
+    readability_title = ""
+    article_soup = BeautifulSoup("", "lxml")
+    readability_text_len = 0
+    try:
+        doc = Document(html)
+        readability_title = (doc.short_title() or "").strip()
+        article_html = doc.summary(html_partial=True)
+        article_soup = BeautifulSoup(article_html, "lxml")
+        _strip_clutter(article_soup, final_url)
+        readability_text_len = len(article_soup.get_text(strip=True))
+    except Exception:
+        readability_text_len = 0
 
-    article_html = doc.summary(html_partial=True)
-    article_soup = BeautifulSoup(article_html, "lxml")
-    _strip_clutter(article_soup, final_url)
-    readability_text_len = len(article_soup.get_text(strip=True))
+    title = readability_title or page_title or urlparse(final_url).netloc
 
     # Prefer semantic <article> if readability missed it (e.g., picked a sidebar widget)
     raw_article = raw_soup.find("article")
@@ -478,11 +555,22 @@ def extract_clean_markdown(html: str, final_url: str) -> tuple[str, str]:
             article_soup = semantic_soup
             readability_text_len = semantic_len
 
-    # Fallback to <main> or <body> if readability still returned very little content
-    if readability_text_len < 150:
-        fallback_node = raw_soup.find("main") or raw_soup.body or raw_soup
-        article_soup = BeautifulSoup(str(fallback_node), "lxml")
-        _strip_clutter(article_soup, final_url)
+    # BeautifulSoup fallback when readability yields empty or very short (< 100 chars) text
+    if readability_text_len < MIN_READABLE_CHARS:
+        fallback_node = raw_soup.find("main") or raw_soup.find("article") or raw_soup.body or raw_soup
+        fallback_soup = BeautifulSoup(str(fallback_node), "lxml")
+        for tag in fallback_soup.find_all(FALLBACK_STRIP_TAGS):
+            tag.decompose()
+        _strip_clutter(fallback_soup, final_url)
+        fallback_text_len = len(fallback_soup.get_text(strip=True))
+        if fallback_text_len < MIN_READABLE_CHARS:
+            raise ConversionError(
+                "Could not extract readable content from this webpage. "
+                "The page may rely heavily on client-side JavaScript rendering.",
+                status_code=422,
+                error_kind="insufficient_content",
+            )
+        article_soup = fallback_soup
 
     converter = CleanMarkdownConverter(
         heading_style="ATX",
@@ -500,6 +588,7 @@ def extract_clean_markdown(html: str, final_url: str) -> tuple[str, str]:
             "Could not extract readable content from this webpage. "
             "The page may rely heavily on client-side JavaScript rendering.",
             status_code=422,
+            error_kind="insufficient_content",
         )
 
     # Ensure the document starts with the page title heading if not already present
@@ -507,6 +596,68 @@ def extract_clean_markdown(html: str, final_url: str) -> tuple[str, str]:
         markdown = f"# {title}\n\n{markdown}"
 
     return title, markdown
+
+
+def _strip_markdown_segment(text: str, strip_images: bool, strip_links: bool) -> str:
+    """Apply image and link stripping to a non-fenced Markdown segment."""
+    out = text
+
+    # Process image removal before link removal so linked images don't leave stray '!'
+    if strip_images:
+        out = re.sub(
+            r"\[!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)",
+            "",
+            out,
+        )
+        out = re.sub(
+            r"!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)",
+            "",
+            out,
+        )
+        out = re.sub(r"!\[(?:[^\]\\]|\\.)*\]\[[^\]]*\]", "", out)
+
+    if strip_links:
+        if not strip_images:
+            out = re.sub(
+                r"\[(!\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:\"[^\"]*\"|'[^']*'))?\))\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)",
+                r"\1",
+                out,
+            )
+        out = re.sub(
+            r"(?<!!)\[((?:[^\[\]\\]|\\.|\[[^\[\]]*\])+)\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)",
+            r"\1",
+            out,
+        )
+        out = re.sub(
+            r"(?<!!)\[\]\((?:[^()\s]+|\([^()\s]*\))+(?:\s+(?:\"[^\"]*\"|'[^']*'))?\)",
+            "",
+            out,
+        )
+        out = re.sub(r"(?<!!)\[((?:[^\]\\]|\\.)+)\]\[[^\]]*\]", r"\1", out)
+        out = re.sub(r"<https?://[^>\s]+>", "", out, flags=re.IGNORECASE)
+
+    return out
+
+
+def clean_markdown_links_and_images(
+    markdown: str,
+    *,
+    strip_images: bool = False,
+    strip_links: bool = False,
+) -> str:
+    """Optionally strip images and/or links from Markdown outside fenced code blocks."""
+    raw = markdown or ""
+    if not strip_images and not strip_links:
+        return raw
+
+    parts = re.split(r"(```[\s\S]*?```|~~~[\s\S]*?~~~)", raw)
+    cleaned = "".join(
+        part if idx % 2 == 1 else _strip_markdown_segment(part, strip_images, strip_links)
+        for idx, part in enumerate(parts)
+    )
+    lines = [line.rstrip() for line in cleaned.splitlines()]
+    normalized = "\n".join(lines)
+    return re.sub(r"\n{3,}", "\n\n", normalized).strip()
 
 
 def compute_token_metrics(
@@ -564,11 +715,92 @@ def build_stats_and_costs(raw_html: str, markdown: str) -> tuple[dict[str, Any],
     )
 
 
+JINA_READER_BASE_URL = "https://r.jina.ai/"
+JINA_TIMEOUT_SECONDS = 25.0
+
+
+def _parse_jina_markdown(raw_text: str, url: str) -> tuple[str, str] | None:
+    """Extract (title, markdown) from Jina Reader output if >= 100 chars of content exist."""
+    text = (raw_text or "").strip()
+    if not text:
+        return None
+
+    title_from_meta = ""
+    body = text
+
+    marker = "Markdown Content:"
+    marker_idx = text.find(marker)
+    if marker_idx != -1 and marker_idx < 1000:
+        header_part = text[:marker_idx]
+        title_match = re.search(r"^Title:\s*(.+)$", header_part, re.MULTILINE)
+        if title_match:
+            title_from_meta = " ".join(title_match.group(1).split())
+        body = text[marker_idx + len(marker) :].lstrip()
+    else:
+        lines = text.splitlines()
+        if lines and lines[0].startswith("Title:"):
+            title_from_meta = " ".join(lines[0][len("Title:") :].split())
+            body = "\n".join(lines[1:]).lstrip()
+
+    lines = [line.rstrip() for line in body.splitlines()]
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if len(body) < MIN_READABLE_CHARS:
+        return None
+
+    heading_match = re.search(r"^#\s+(.+)$", body, re.MULTILINE)
+    title_from_heading = " ".join(heading_match.group(1).split()) if heading_match else ""
+    title = title_from_heading or title_from_meta or urlparse(url).netloc
+
+    if title and not re.match(r"^#\s+", body):
+        body = f"# {title}\n\n{body}"
+
+    return title, body
+
+
+async def fetch_via_jina_reader(url: str) -> tuple[str, str] | None:
+    """Fetch Markdown via Jina Reader fallback; return None on errors, 429, or short text."""
+    jina_url = f"{JINA_READER_BASE_URL}{url}"
+    headers = {
+        "Accept": "text/plain",
+        "X-Return-Format": "markdown",
+    }
+    api_key = (os.getenv("JINA_API_KEY") or "").strip()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    timeout = httpx.Timeout(JINA_TIMEOUT_SECONDS, connect=10.0)
+    try:
+        async with httpx.AsyncClient(
+            headers=headers,
+            follow_redirects=True,
+            timeout=timeout,
+        ) as client:
+            response = await client.get(jina_url)
+    except httpx.HTTPError:
+        return None
+
+    if response.status_code != 200:
+        return None
+
+    return _parse_jina_markdown(response.text, url)
+
+
 async def convert_url_to_markdown(raw_url: str) -> ConversionResult:
     """End-to-end pipeline: validate URL -> fetch HTML -> clean Markdown -> stats & costs."""
     url = validate_url(raw_url)
-    raw_html, final_url = await fetch_html(url)
-    title, markdown = extract_clean_markdown(raw_html, final_url)
+    raw_html = ""
+    final_url = url
+    try:
+        raw_html, final_url = await fetch_html(url)
+        title, markdown = extract_clean_markdown(raw_html, final_url)
+    except ConversionError as exc:
+        if exc.error_kind not in ("http_403", "insufficient_content"):
+            raise
+        jina_result = await fetch_via_jina_reader(url)
+        if jina_result is None:
+            raise
+        title, markdown = jina_result
+
     stats, costs = build_stats_and_costs(raw_html, markdown)
 
     return ConversionResult(
