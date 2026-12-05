@@ -230,6 +230,17 @@
   const singleStripLinks = document.getElementById("single-strip-links");
   const singleIncludeFrontmatter = document.getElementById("single-include-frontmatter");
   const singleRagBtn = document.getElementById("single-rag-btn");
+  const bookmarkletBtn = document.getElementById("bookmarklet-btn");
+  const urlParamProNotice = document.getElementById("url-param-pro-notice");
+  const noticeUnlockProBtn = document.getElementById("notice-unlock-pro-btn");
+  const dismissUrlNoticeBtn = document.getElementById("dismiss-url-notice");
+
+  const bookmarkletModal = document.getElementById("bookmarklet-modal");
+  const closeBookmarkletModalBtn = document.getElementById("close-bookmarklet-modal");
+  const bookmarkletDragLink = document.getElementById("bookmarklet-drag-link");
+  const bookmarkletPatternEl = document.getElementById("bookmarklet-pattern");
+  const copyPatternBtn = document.getElementById("copy-pattern-btn");
+  const copyPatternLabel = document.getElementById("copy-pattern-label");
 
   const LOADING_MESSAGES = [
     "Fetching page & cleaning Markdown...",
@@ -407,6 +418,7 @@
 
   async function convertUrl(url) {
     hideError();
+    urlParamProNotice.classList.add("hidden");
     setLoading(true);
     try {
       const resp = await fetch("/api/convert", {
@@ -1245,6 +1257,48 @@
     if (event.key === "Escape") {
       if (!proModal.classList.contains("hidden")) closeProModal();
       if (!ragModal.classList.contains("hidden")) closeRagModal();
+      if (!bookmarkletModal.classList.contains("hidden")) closeBookmarkletModal();
+    }
+  });
+
+  function openBookmarkletModal() {
+    if (!isPro) {
+      openProModal();
+      return;
+    }
+    const origin = window.location.origin;
+    const pattern = `${origin}/?url=https://example.com`;
+    const jsHref = `javascript:window.open('${origin}/?url='+encodeURIComponent(location.href),'_blank')`;
+    bookmarkletPatternEl.textContent = pattern;
+    bookmarkletDragLink.setAttribute("href", jsHref);
+    bookmarkletModal.classList.remove("hidden");
+  }
+
+  function closeBookmarkletModal() {
+    bookmarkletModal.classList.add("hidden");
+  }
+
+  bookmarkletBtn.addEventListener("click", openBookmarkletModal);
+  noticeUnlockProBtn.addEventListener("click", openProModal);
+  dismissUrlNoticeBtn.addEventListener("click", () => {
+    urlParamProNotice.classList.add("hidden");
+  });
+  closeBookmarkletModalBtn.addEventListener("click", closeBookmarkletModal);
+  bookmarkletModal.addEventListener("click", (event) => {
+    if (event.target === bookmarkletModal) closeBookmarkletModal();
+  });
+
+  copyPatternBtn.addEventListener("click", async () => {
+    const text = bookmarkletPatternEl.textContent || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      copyPatternLabel.textContent = "Copied!";
+      setTimeout(() => {
+        copyPatternLabel.textContent = "Copy";
+      }, 1500);
+    } catch {
+      // Ignore clipboard permission failure
     }
   });
 
@@ -1353,6 +1407,7 @@
     activateProBtn.textContent = "Activate";
     if (ok) {
       hideBatchError();
+      urlParamProNotice.classList.add("hidden");
       closeProModal();
     }
   });
@@ -1431,8 +1486,29 @@
     }
   });
 
-  syncProUI();
-  if (proAccessKey) {
-    verifyProKey(proAccessKey, { silent: true });
+  async function initApp() {
+    const params = new URLSearchParams(window.location.search);
+    const rawParamUrl = params.get("url");
+    const targetUrl = rawParamUrl ? rawParamUrl.trim() : "";
+
+    if (targetUrl) {
+      setAppMode("single");
+      urlInput.value = targetUrl;
+    }
+
+    syncProUI();
+    if (proAccessKey) {
+      await verifyProKey(proAccessKey, { silent: true });
+    }
+
+    if (targetUrl) {
+      if (isPro) {
+        convertUrl(targetUrl);
+      } else {
+        urlParamProNotice.classList.remove("hidden");
+      }
+    }
   }
+
+  initApp();
 })();

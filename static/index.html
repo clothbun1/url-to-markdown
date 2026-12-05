@@ -200,6 +200,35 @@
             <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
             Python Docs: Data Structures
           </button>
+
+          <button
+            id="bookmarklet-btn"
+            type="button"
+            class="sm:ml-auto inline-flex items-center gap-1.5 rounded-full border border-indigo-200 dark:border-indigo-700/70 bg-indigo-50/80 dark:bg-indigo-950/40 px-3 py-1 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 font-medium transition"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+              <path d="M5 4a2 2 0 012-2h6a2 2 0 012 2v14l-5-2.5L5 18V4z" />
+            </svg>
+            <span>Instant Bookmarklet</span>
+            <span class="inline-flex items-center rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-white leading-none">PRO</span>
+          </button>
+        </div>
+
+        <!-- Pro Notice for ?url= Query Parameter (Free users) -->
+        <div id="url-param-pro-notice" class="hidden mt-4 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/90 dark:bg-amber-950/40 p-3.5 text-xs sm:text-sm text-amber-900 dark:text-amber-100" role="status">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <p>
+              Instant 1-click auto-conversion via <code class="font-mono font-semibold">?url=</code> and Browser Bookmarklet is a Pro feature. Activate a Pro Key to enable it, or click <strong>Convert</strong> manually.
+            </p>
+            <div class="flex items-center gap-2 shrink-0">
+              <button id="notice-unlock-pro-btn" type="button" class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 shadow-sm transition whitespace-nowrap">
+                Unlock Pro
+              </button>
+              <button id="dismiss-url-notice" type="button" class="text-amber-700 dark:text-amber-300 hover:underline text-xs font-medium">
+                Dismiss
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- Loading Status Indicator -->
@@ -796,6 +825,65 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <!-- Instant Bookmarklet & ?url= Shortcut Modal (Pro Only) -->
+  <div id="bookmarklet-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="bookmarklet-modal-title">
+    <div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-6 transition-colors">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-500 to-indigo-600 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
+            PRO SHORTCUT
+          </span>
+          <h2 id="bookmarklet-modal-title" class="mt-2 text-lg font-bold text-slate-900 dark:text-white">
+            1-Click Bookmarklet &amp; Instant URL
+          </h2>
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Convert any article you are reading in one click without copy-pasting URLs.
+          </p>
+        </div>
+        <button id="close-bookmarklet-modal" type="button" aria-label="Close bookmarklet modal" class="rounded-lg p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="mt-5 space-y-5">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 mb-2">
+            1. Draggable Browser Bookmarklet
+          </p>
+          <div class="rounded-xl border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/60 dark:bg-indigo-950/30 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <p class="text-xs text-slate-600 dark:text-slate-300">
+              Drag this button to your browser&apos;s Bookmarks Bar:
+            </p>
+            <a
+              id="bookmarklet-drag-link"
+              href="#"
+              class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 cursor-grab active:cursor-grabbing whitespace-nowrap transition"
+            >
+              <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                <path d="M5 4a2 2 0 012-2h6a2 2 0 012 2v14l-5-2.5L5 18V4z" />
+              </svg>
+              Convert to Markdown
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 mb-2">
+            2. Instant URL Pattern
+          </p>
+          <div class="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2.5">
+            <code id="bookmarklet-pattern" class="flex-1 text-xs font-mono text-slate-800 dark:text-slate-200 break-all"></code>
+            <button id="copy-pattern-btn" type="button" class="shrink-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">
+              <span id="copy-pattern-label">Copy</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>
