@@ -388,7 +388,6 @@ def extract_clean_markdown(html: str, final_url: str) -> tuple[str, str]:
     converter = CleanMarkdownConverter(
         heading_style="ATX",
         bullets="-",
-        strip=["img"],  # Keep text-centric LLM context clean without noisy image markdown unless needed
     )
     markdown = converter.convert_soup(article_soup)
 
@@ -411,14 +410,18 @@ def extract_clean_markdown(html: str, final_url: str) -> tuple[str, str]:
     return title, markdown
 
 
-def build_stats_and_costs(raw_html: str, markdown: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Compute token counts, character/word counts, token savings, and LLM API cost estimates."""
+def compute_token_metrics(
+    markdown: str,
+    raw_html_tokens: int | None = None,
+    raw_char_count: int | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Compute token counts, word/character counts, savings vs. raw HTML, and LLM costs."""
     markdown_tokens, tokenizer_label = count_tokens(markdown)
-    raw_html_tokens, _ = count_tokens(raw_html)
+    raw_tokens = max(0, int(raw_html_tokens)) if raw_html_tokens is not None else 0
 
-    tokens_saved = max(0, raw_html_tokens - markdown_tokens)
+    tokens_saved = max(0, raw_tokens - markdown_tokens) if raw_tokens > 0 else 0
     savings_percent = (
-        round((tokens_saved / raw_html_tokens) * 100, 1) if raw_html_tokens > 0 else 0.0
+        round((tokens_saved / raw_tokens) * 100, 1) if raw_tokens > 0 else 0.0
     )
 
     char_count = len(markdown)
@@ -426,19 +429,19 @@ def build_stats_and_costs(raw_html: str, markdown: str) -> tuple[dict[str, Any],
 
     stats = {
         "markdown_tokens": markdown_tokens,
-        "raw_html_tokens": raw_html_tokens,
+        "raw_html_tokens": raw_tokens,
         "tokens_saved": tokens_saved,
         "savings_percent": savings_percent,
         "word_count": word_count,
         "char_count": char_count,
-        "raw_char_count": len(raw_html),
+        "raw_char_count": int(raw_char_count) if raw_char_count is not None else 0,
         "tokenizer": tokenizer_label,
     }
 
     costs = []
     for entry in LLM_PRICING:
         md_cost = (markdown_tokens / 1_000_000) * entry["price_per_1m"]
-        raw_cost = (raw_html_tokens / 1_000_000) * entry["price_per_1m"]
+        raw_cost = (raw_tokens / 1_000_000) * entry["price_per_1m"]
         costs.append(
             {
                 "model": entry["model"],
@@ -450,6 +453,16 @@ def build_stats_and_costs(raw_html: str, markdown: str) -> tuple[dict[str, Any],
         )
 
     return stats, costs
+
+
+def build_stats_and_costs(raw_html: str, markdown: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Compute token counts, character/word counts, token savings, and LLM API cost estimates."""
+    raw_html_tokens, _ = count_tokens(raw_html)
+    return compute_token_metrics(
+        markdown,
+        raw_html_tokens=raw_html_tokens,
+        raw_char_count=len(raw_html),
+    )
 
 
 async def convert_url_to_markdown(raw_url: str) -> ConversionResult:
