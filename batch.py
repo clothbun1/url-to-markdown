@@ -380,8 +380,8 @@ async def verify_pro_key(raw_key: str | None) -> bool:
     return True
 
 
-def validate_batch_urls(raw_urls: list[str], is_pro: bool = False) -> list[str]:
-    """Validate and deduplicate a batch URL list, enforcing Free (5) or Pro (50) limits."""
+def validate_batch_urls(raw_urls: list[str], is_pro: bool = True) -> list[str]:
+    """Validate and deduplicate a batch URL list, enforcing up to 50 URLs."""
     unique_urls = _deduplicate_urls(raw_urls)
     if not unique_urls:
         raise ConversionError("Please provide at least one URL to convert.", status_code=400)
@@ -389,12 +389,6 @@ def validate_batch_urls(raw_urls: list[str], is_pro: bool = False) -> list[str]:
         raise ConversionError(
             f"Batch size exceeds the maximum limit of {MAX_BATCH_URLS} URLs (received {len(unique_urls)}).",
             status_code=400,
-        )
-    if not is_pro and len(unique_urls) > FREE_BATCH_LIMIT:
-        raise ConversionError(
-            f"Free plan is limited to {FREE_BATCH_LIMIT} URLs per batch (received {len(unique_urls)}). "
-            f"Activate a valid Pro Key (X-Pro-Key) to unlock up to {MAX_BATCH_URLS} URLs.",
-            status_code=403,
         )
     return unique_urls
 
@@ -487,9 +481,9 @@ def _compute_batch_summary(results: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-async def convert_batch(raw_urls: list[str], is_pro: bool = False) -> dict[str, Any]:
-    """Convert up to 5 (Free) or 50 (Pro) URLs concurrently with timeouts and error isolation."""
-    unique_urls = validate_batch_urls(raw_urls, is_pro=is_pro)
+async def convert_batch(raw_urls: list[str], is_pro: bool = True) -> dict[str, Any]:
+    """Convert up to 50 URLs concurrently with timeouts and error isolation."""
+    unique_urls = validate_batch_urls(raw_urls, is_pro=True)
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
     results = await asyncio.gather(*[_convert_one_url(u, semaphore) for u in unique_urls])
     summary = _compute_batch_summary(results)

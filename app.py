@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header, Request, UploadFile
+from fastapi import FastAPI, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -18,7 +18,6 @@ from batch import (
     parse_sitemap,
     stream_batch,
     validate_batch_urls,
-    verify_pro_key,
 )
 from converter import (
     LLM_PRICING,
@@ -61,10 +60,6 @@ class BatchConvertRequest(BaseModel):
 class BatchExportRequest(BaseModel):
     results: list[dict[str, Any]]
     include_frontmatter: bool = False
-
-
-class VerifyKeyRequest(BaseModel):
-    key: str | None = None
 
 
 class CountTokenItem(BaseModel):
@@ -234,33 +229,11 @@ async def sitemap_parse_endpoint(request: Request):
         return JSONResponse(status_code=500, content={"error": f"Unexpected server error: {exc}"})
 
 
-@app.post("/api/verify-key")
-async def verify_pro_key_endpoint(
-    payload: VerifyKeyRequest | None = None,
-    x_pro_key: str | None = Header(default=None, alias="X-Pro-Key"),
-):
-    """Validate a Pro Access Key against PRO_ACCESS_KEYS or Gumroad's license API."""
-    candidate = (payload.key if payload and payload.key is not None else None) or x_pro_key
-    if await verify_pro_key(candidate):
-        return {"valid": True, "tier": "pro", "max_urls": MAX_BATCH_URLS}
-    return JSONResponse(
-        status_code=403,
-        content={
-            "valid": False,
-            "error": "Invalid or expired Pro License Key.",
-        },
-    )
-
-
 @app.post("/api/batch/convert")
-async def batch_convert_endpoint(
-    payload: BatchConvertRequest,
-    x_pro_key: str | None = Header(default=None, alias="X-Pro-Key"),
-):
-    """Convert up to 5 (Free) or 50 (Pro) URLs concurrently and return per-URL & batch metrics."""
+async def batch_convert_endpoint(payload: BatchConvertRequest):
+    """Convert up to 50 URLs concurrently and return per-URL & batch metrics."""
     try:
-        is_pro = await verify_pro_key(x_pro_key) if (x_pro_key and x_pro_key.strip()) else False
-        return await convert_batch(payload.urls, is_pro=is_pro)
+        return await convert_batch(payload.urls, is_pro=True)
     except ConversionError as exc:
         return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
     except Exception as exc:
@@ -268,14 +241,10 @@ async def batch_convert_endpoint(
 
 
 @app.post("/api/batch/stream")
-async def batch_stream_endpoint(
-    payload: BatchConvertRequest,
-    x_pro_key: str | None = Header(default=None, alias="X-Pro-Key"),
-):
+async def batch_stream_endpoint(payload: BatchConvertRequest):
     """Stream real-time per-URL conversion progress and final summary via Server-Sent Events."""
     try:
-        is_pro = await verify_pro_key(x_pro_key) if (x_pro_key and x_pro_key.strip()) else False
-        unique_urls = validate_batch_urls(payload.urls, is_pro=is_pro)
+        unique_urls = validate_batch_urls(payload.urls, is_pro=True)
     except ConversionError as exc:
         return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
     except Exception as exc:
@@ -293,19 +262,9 @@ async def batch_stream_endpoint(
 
 
 @app.post("/api/batch/export/markdown")
-async def batch_export_markdown_endpoint(
-    payload: BatchExportRequest,
-    x_pro_key: str | None = Header(default=None, alias="X-Pro-Key"),
-):
+async def batch_export_markdown_endpoint(payload: BatchExportRequest):
     """Combine successful batch pages into a single LLM-ready Markdown download."""
     try:
-        if payload.include_frontmatter:
-            is_pro = await verify_pro_key(x_pro_key) if (x_pro_key and x_pro_key.strip()) else False
-            if not is_pro:
-                raise ConversionError(
-                    "YAML Frontmatter export is a Pro feature. Activate a valid Pro License Key to enable it.",
-                    status_code=403,
-                )
         content = build_combined_markdown(
             payload.results,
             include_frontmatter=payload.include_frontmatter,
@@ -322,19 +281,9 @@ async def batch_export_markdown_endpoint(
 
 
 @app.post("/api/batch/export/zip")
-async def batch_export_zip_endpoint(
-    payload: BatchExportRequest,
-    x_pro_key: str | None = Header(default=None, alias="X-Pro-Key"),
-):
+async def batch_export_zip_endpoint(payload: BatchExportRequest):
     """Package successful batch pages plus _batch_summary.md into a downloadable .zip archive."""
     try:
-        if payload.include_frontmatter:
-            is_pro = await verify_pro_key(x_pro_key) if (x_pro_key and x_pro_key.strip()) else False
-            if not is_pro:
-                raise ConversionError(
-                    "YAML Frontmatter export is a Pro feature. Activate a valid Pro License Key to enable it.",
-                    status_code=403,
-                )
         archive_bytes = build_zip_archive(
             payload.results,
             include_frontmatter=payload.include_frontmatter,
@@ -351,18 +300,9 @@ async def batch_export_zip_endpoint(
 
 
 @app.post("/api/export/rag-jsonl")
-async def rag_jsonl_export_endpoint(
-    payload: RagExportRequest,
-    x_pro_key: str | None = Header(default=None, alias="X-Pro-Key"),
-):
-    """Chunk 1 to 50 Markdown pages into RAG-ready JSONL (Pro license required)."""
+async def rag_jsonl_export_endpoint(payload: RagExportRequest):
+    """Chunk 1 to 50 Markdown pages into RAG-ready JSONL."""
     try:
-        is_pro = await verify_pro_key(x_pro_key) if (x_pro_key and x_pro_key.strip()) else False
-        if not is_pro:
-            raise ConversionError(
-                "Pro license required for RAG JSONL export",
-                status_code=403,
-            )
         jsonl_bytes = build_rag_jsonl(
             [page.model_dump() for page in payload.pages],
             max_tokens=payload.max_tokens,
