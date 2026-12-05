@@ -1261,6 +1261,9 @@
     }
   });
 
+  const bookmarkletClickToast = document.getElementById("bookmarklet-click-toast");
+  let bookmarkletToastTimeout = null;
+
   function openBookmarkletModal() {
     if (!isPro) {
       openProModal();
@@ -1271,12 +1274,32 @@
     const jsHref = `javascript:window.open('${origin}/?url='+encodeURIComponent(location.href),'_blank')`;
     bookmarkletPatternEl.textContent = pattern;
     bookmarkletDragLink.setAttribute("href", jsHref);
+    if (bookmarkletClickToast) {
+      bookmarkletClickToast.classList.add("hidden");
+    }
     bookmarkletModal.classList.remove("hidden");
   }
 
   function closeBookmarkletModal() {
+    if (bookmarkletToastTimeout) {
+      clearTimeout(bookmarkletToastTimeout);
+      bookmarkletToastTimeout = null;
+    }
+    if (bookmarkletClickToast) {
+      bookmarkletClickToast.classList.add("hidden");
+    }
     bookmarkletModal.classList.add("hidden");
   }
+
+  bookmarkletDragLink.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (!bookmarkletClickToast) return;
+    bookmarkletClickToast.classList.remove("hidden");
+    if (bookmarkletToastTimeout) clearTimeout(bookmarkletToastTimeout);
+    bookmarkletToastTimeout = setTimeout(() => {
+      bookmarkletClickToast.classList.add("hidden");
+    }, 3500);
+  });
 
   bookmarkletBtn.addEventListener("click", openBookmarkletModal);
   noticeUnlockProBtn.addEventListener("click", openProModal);
