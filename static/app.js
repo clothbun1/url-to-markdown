@@ -893,11 +893,15 @@
   ];
 
   const emailGateModal = document.getElementById("email-gate-modal");
+  const emailGateModalBadge = document.getElementById("email-gate-modal-badge");
+  const emailGateModalTitle = document.getElementById("email-gate-modal-title");
+  const emailGateModalSubtitle = document.getElementById("email-gate-modal-subtitle");
   const closeEmailGateModalBtn = document.getElementById("close-email-gate-modal");
   const emailGateForm = document.getElementById("email-gate-form");
   const emailGateInput = document.getElementById("email-gate-input");
   const emailGateError = document.getElementById("email-gate-error");
   const emailGateSubmitBtn = document.getElementById("email-gate-submit-btn");
+  const emailGateSuccess = document.getElementById("email-gate-success");
   const promoCtaBtn = document.getElementById("promo-cta-btn");
   const promoCtaLabel = document.getElementById("promo-cta-label");
 
@@ -972,6 +976,24 @@
   let batchCopyTimeout = null;
   let pendingExportAction = null;
   let emailGateSource = "url-to-markdown-bulk-export";
+  let emailSuccessCloseTimer = null;
+
+  const EMAIL_MODAL_MODES = {
+    "url-to-markdown-bulk-export": {
+      badge: "100% FREE UNLOCK",
+      title: "Unlock Free Bulk & RAG Exports",
+      subtitleHtml:
+        'Enter your email once to unlock unlimited batch downloads and RAG <code class="font-mono text-xs">.jsonl</code> exports&mdash;100% free.',
+      buttonText: "Unlock & Download",
+    },
+    "url-to-markdown-promo-banner": {
+      badge: "WEEKLY TEARDOWNS",
+      title: "Get Weekly AI & RAG Teardowns",
+      subtitleHtml:
+        "Join for free weekly breakdowns on clean context engineering, chunking strategies, and cutting LLM token costs.",
+      buttonText: "Subscribe Free",
+    },
+  };
 
   function isEmailUnlocked() {
     try {
@@ -982,10 +1004,21 @@
   }
 
   function openEmailGateModal(onUnlockAction, source = "url-to-markdown-bulk-export") {
+    if (emailSuccessCloseTimer) {
+      clearTimeout(emailSuccessCloseTimer);
+      emailSuccessCloseTimer = null;
+    }
     pendingExportAction = typeof onUnlockAction === "function" ? onUnlockAction : null;
-    emailGateSource = source || "url-to-markdown-bulk-export";
-    emailGateSubmitBtn.textContent =
-      emailGateSource === "url-to-markdown-promo-banner" ? "Subscribe Free" : "Unlock & Download";
+    emailGateSource = EMAIL_MODAL_MODES[source] ? source : "url-to-markdown-bulk-export";
+    const mode = EMAIL_MODAL_MODES[emailGateSource];
+
+    if (emailGateModalBadge) emailGateModalBadge.textContent = mode.badge;
+    if (emailGateModalTitle) emailGateModalTitle.textContent = mode.title;
+    if (emailGateModalSubtitle) emailGateModalSubtitle.innerHTML = mode.subtitleHtml;
+    emailGateSubmitBtn.textContent = mode.buttonText;
+    emailGateSubmitBtn.disabled = false;
+    emailGateSubmitBtn.classList.remove("hidden");
+    if (emailGateSuccess) emailGateSuccess.classList.add("hidden");
     emailGateError.classList.add("hidden");
     emailGateError.textContent = "";
     emailGateModal.classList.remove("hidden");
@@ -993,7 +1026,13 @@
   }
 
   function closeEmailGateModal({ clearPending = true } = {}) {
+    if (emailSuccessCloseTimer) {
+      clearTimeout(emailSuccessCloseTimer);
+      emailSuccessCloseTimer = null;
+    }
     emailGateModal.classList.add("hidden");
+    if (emailGateSuccess) emailGateSuccess.classList.add("hidden");
+    emailGateSubmitBtn.classList.remove("hidden");
     if (clearPending) {
       pendingExportAction = null;
       emailGateSource = "url-to-markdown-bulk-export";
@@ -1578,8 +1617,74 @@
       if (!emailGateModal.classList.contains("hidden")) closeEmailGateModal({ clearPending: true });
       if (!ragModal.classList.contains("hidden")) closeRagModal();
       if (!bookmarkletModal.classList.contains("hidden")) closeBookmarkletModal();
+      if (mcpModal && !mcpModal.classList.contains("hidden")) closeMcpModal();
     }
   });
+
+  const mcpModalBtn = document.getElementById("mcp-modal-btn");
+  const mcpModal = document.getElementById("mcp-modal");
+  const closeMcpModalBtn = document.getElementById("close-mcp-modal");
+  const mcpEndpointUrlEl = document.getElementById("mcp-endpoint-url");
+  const mcpClaudeCmdEl = document.getElementById("mcp-claude-cmd");
+  const mcpCursorJsonEl = document.getElementById("mcp-cursor-json");
+  const copyMcpUrlBtn = document.getElementById("copy-mcp-url-btn");
+  const copyMcpClaudeBtn = document.getElementById("copy-mcp-claude-btn");
+  const copyMcpCursorBtn = document.getElementById("copy-mcp-cursor-btn");
+
+  function openMcpModal() {
+    if (!mcpModal) return;
+    const origin = getSiteUrl();
+    const endpoint = `${origin}/mcp`;
+    if (mcpEndpointUrlEl) mcpEndpointUrlEl.textContent = endpoint;
+    if (mcpClaudeCmdEl) {
+      mcpClaudeCmdEl.textContent = `claude mcp add --transport http url-to-markdown ${endpoint}`;
+    }
+    if (mcpCursorJsonEl) {
+      mcpCursorJsonEl.textContent = JSON.stringify(
+        {
+          mcpServers: {
+            "url-to-markdown": {
+              url: endpoint,
+            },
+          },
+        },
+        null,
+        2
+      );
+    }
+    mcpModal.classList.remove("hidden");
+  }
+
+  function closeMcpModal() {
+    if (mcpModal) mcpModal.classList.add("hidden");
+  }
+
+  function bindSimpleCopyButton(button, sourceEl) {
+    if (!button || !sourceEl) return;
+    let timer = null;
+    button.addEventListener("click", async () => {
+      const text = sourceEl.textContent || "";
+      if (!text) return;
+      const ok = await copyTextWithFallback(text);
+      if (!ok) return;
+      button.textContent = "Copied!";
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1800);
+    });
+  }
+
+  if (mcpModalBtn) mcpModalBtn.addEventListener("click", openMcpModal);
+  if (closeMcpModalBtn) closeMcpModalBtn.addEventListener("click", closeMcpModal);
+  if (mcpModal) {
+    mcpModal.addEventListener("click", (event) => {
+      if (event.target === mcpModal) closeMcpModal();
+    });
+  }
+  bindSimpleCopyButton(copyMcpUrlBtn, mcpEndpointUrlEl);
+  bindSimpleCopyButton(copyMcpClaudeBtn, mcpClaudeCmdEl);
+  bindSimpleCopyButton(copyMcpCursorBtn, mcpCursorJsonEl);
 
   const bookmarkletClickToast = document.getElementById("bookmarklet-click-toast");
   let bookmarkletToastTimeout = null;
@@ -1786,15 +1891,25 @@
       }
 
       const action = pendingExportAction;
-      closeEmailGateModal({ clearPending: true });
-      if (submitSource === "url-to-markdown-promo-banner" && promoCtaLabel) {
-        promoCtaLabel.textContent = "Subscribed!";
-        setTimeout(() => {
-          promoCtaLabel.textContent = "Subscribe Free";
-        }, 3000);
-      }
-      if (action) {
-        await action();
+      if (submitSource === "url-to-markdown-promo-banner") {
+        if (promoCtaLabel) {
+          promoCtaLabel.textContent = "Subscribed!";
+          setTimeout(() => {
+            promoCtaLabel.textContent = "Subscribe Free";
+          }, 3000);
+        }
+        emailGateSubmitBtn.classList.add("hidden");
+        if (emailGateSuccess) {
+          emailGateSuccess.classList.remove("hidden");
+        }
+        emailSuccessCloseTimer = setTimeout(() => {
+          closeEmailGateModal({ clearPending: true });
+        }, 1400);
+      } else {
+        closeEmailGateModal({ clearPending: true });
+        if (action) {
+          await action();
+        }
       }
     } finally {
       emailGateSubmitBtn.disabled = false;
