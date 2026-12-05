@@ -898,6 +898,8 @@
   const emailGateInput = document.getElementById("email-gate-input");
   const emailGateError = document.getElementById("email-gate-error");
   const emailGateSubmitBtn = document.getElementById("email-gate-submit-btn");
+  const promoCtaBtn = document.getElementById("promo-cta-btn");
+  const promoCtaLabel = document.getElementById("promo-cta-label");
 
   const sitemapUrlInput = document.getElementById("sitemap-url-input");
   const extractSitemapBtn = document.getElementById("extract-sitemap-btn");
@@ -969,6 +971,7 @@
   let currentBatchSavingsPct = 0;
   let batchCopyTimeout = null;
   let pendingExportAction = null;
+  let emailGateSource = "url-to-markdown-bulk-export";
 
   function isEmailUnlocked() {
     try {
@@ -978,8 +981,11 @@
     }
   }
 
-  function openEmailGateModal(onUnlockAction) {
+  function openEmailGateModal(onUnlockAction, source = "url-to-markdown-bulk-export") {
     pendingExportAction = typeof onUnlockAction === "function" ? onUnlockAction : null;
+    emailGateSource = source || "url-to-markdown-bulk-export";
+    emailGateSubmitBtn.textContent =
+      emailGateSource === "url-to-markdown-promo-banner" ? "Subscribe Free" : "Unlock & Download";
     emailGateError.classList.add("hidden");
     emailGateError.textContent = "";
     emailGateModal.classList.remove("hidden");
@@ -990,7 +996,14 @@
     emailGateModal.classList.add("hidden");
     if (clearPending) {
       pendingExportAction = null;
+      emailGateSource = "url-to-markdown-bulk-export";
     }
+  }
+
+  if (promoCtaBtn) {
+    promoCtaBtn.addEventListener("click", () => {
+      openEmailGateModal(null, "url-to-markdown-promo-banner");
+    });
   }
 
   function requireEmailUnlock(exportAction) {
@@ -1732,10 +1745,15 @@
       return;
     }
 
+    const submitSource = emailGateSource || "url-to-markdown-bulk-export";
+    const defaultSubmitLabel =
+      submitSource === "url-to-markdown-promo-banner" ? "Subscribe Free" : "Unlock & Download";
+
     emailGateError.classList.add("hidden");
     emailGateError.textContent = "";
     emailGateSubmitBtn.disabled = true;
-    emailGateSubmitBtn.textContent = "Unlocking...";
+    emailGateSubmitBtn.textContent =
+      submitSource === "url-to-markdown-promo-banner" ? "Subscribing..." : "Unlocking...";
 
     try {
       if (EMAIL_WEBHOOK_URL && EMAIL_WEBHOOK_URL.trim()) {
@@ -1750,7 +1768,7 @@
             },
             body: JSON.stringify({
               email,
-              source: "url-to-markdown-bulk-export",
+              source: submitSource,
             }),
             signal: controller.signal,
           });
@@ -1769,12 +1787,18 @@
 
       const action = pendingExportAction;
       closeEmailGateModal({ clearPending: true });
+      if (submitSource === "url-to-markdown-promo-banner" && promoCtaLabel) {
+        promoCtaLabel.textContent = "Subscribed!";
+        setTimeout(() => {
+          promoCtaLabel.textContent = "Subscribe Free";
+        }, 3000);
+      }
       if (action) {
         await action();
       }
     } finally {
       emailGateSubmitBtn.disabled = false;
-      emailGateSubmitBtn.textContent = "Unlock & Download";
+      emailGateSubmitBtn.textContent = defaultSubmitLabel;
     }
   });
 
