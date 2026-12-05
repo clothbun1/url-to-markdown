@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -25,16 +26,28 @@ from converter import (
     compute_token_metrics,
     convert_url_to_markdown,
 )
+from mcp_server import MCP_TOOL_NAMES, create_mcp_http_app, mcp_server
 from rag import build_rag_jsonl
 
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
+mcp_http_app = create_mcp_http_app()
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Manage startup and shutdown of the mounted MCP Streamable HTTP session manager."""
+    async with mcp_server.session_manager.run():
+        yield
+
+
 app = FastAPI(
     title="URL-to-Clean-Markdown & LLM Token Estimator",
     description="Convert webpages into clean Markdown and estimate LLM token usage and input costs.",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 class RevalidatingStaticFiles(StaticFiles):
@@ -97,6 +110,20 @@ async def serve_index() -> FileResponse:
 async def health_check() -> dict[str, str]:
     """Simple health check endpoint."""
     return {"status": "ok"}
+
+
+@app.get("/api/mcp-info")
+async def mcp_info_endpoint(request: Request) -> dict[str, Any]:
+    """Return the live MCP Streamable HTTP endpoint URL and available tool names."""
+    scheme = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+    origin = f"{scheme}://{host}" if host else str(request.base_url).rstrip("/")
+    return {
+        "name": "url-to-markdown",
+        "transport": "streamable-http",
+        "endpoint": f"{origin}/mcp",
+        "tools": MCP_TOOL_NAMES,
+    }
 
 
 @app.post("/api/convert")
@@ -317,3 +344,7 @@ async def rag_jsonl_export_endpoint(payload: RagExportRequest):
         return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
     except Exception as exc:
         return JSONResponse(status_code=500, content={"error": f"Unexpected server error: {exc}"})
+
+
+# Mount Streamable HTTP MCP endpoint at /mcp (after explicit API/static routes)
+app.mount("/", mcp_http_app)
