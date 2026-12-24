@@ -105,10 +105,13 @@ async def chunk_url_for_rag(
 
 
 def create_mcp_http_app():
-    """Create the Streamable HTTP ASGI app mounted at /mcp without localhost-only host lock."""
-    # Allow deployed reverse-proxy hostnames (e.g., *.onrender.com) as well as localhost.
+    """Create the stateless Streamable HTTP ASGI app mounted at /mcp for serverless hosting."""
+    # Allow deployed reverse-proxy hostnames (e.g., *.vercel.app) as well as localhost,
+    # and run statelessly so consecutive MCP requests work across serverless instances.
     mcp_app = mcp_server.streamable_http_app(
         streamable_http_path="/mcp",
+        stateless_http=True,
+        json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     # Also accept /mcp/ (trailing slash) without issuing a 307 redirect on POST requests.

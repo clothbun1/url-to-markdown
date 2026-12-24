@@ -1,0 +1,12 @@
+.git
+.venv
+__pycache__
+*.pyc
+Dockerfile
+render.yaml
+start.bat
+README.md
+url-to-markdown/
+index.html
+app.js
+static/keep.txt
