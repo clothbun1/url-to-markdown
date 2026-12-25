@@ -6,7 +6,7 @@ Dockerfile
 render.yaml
 start.bat
 README.md
-url-to-markdown/
-index.html
-app.js
-static/keep.txt
+/url-to-markdown/
+/index.html
+/app.js
+/static/keep.txt

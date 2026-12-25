@@ -21,7 +21,7 @@ from readability import Document
 
 WIKIMEDIA_USER_AGENT = (
     "URLToMarkdown/1.0 "
-    "(https://url-to-markdown-noon.onrender.com; automated-markdown-converter)"
+    "(https://url-to-markdown-ten.vercel.app; automated-markdown-converter)"
 )
 
 WIKIMEDIA_HEADERS = {

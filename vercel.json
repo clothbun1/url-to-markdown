@@ -1,6 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "fluid": true,
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/static/index.html"
+    }
+  ],
   "functions": {
     "app.py": {
       "maxDuration": 300

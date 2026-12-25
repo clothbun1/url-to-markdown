@@ -2220,7 +2220,7 @@
   function getSiteUrl() {
     return window.location.origin && window.location.origin !== "null"
       ? window.location.origin
-      : "https://url-to-markdown-noon.onrender.com";
+      : "https://url-to-markdown-ten.vercel.app";
   }
 
   function getSingleShareLabel() {
