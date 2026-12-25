@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import html as html_lib
+import re
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request, UploadFile
+from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -14,6 +16,7 @@ from pydantic import BaseModel
 from batch import (
     MAX_BATCH_URLS,
     build_combined_markdown,
+    build_page_frontmatter,
     build_zip_archive,
     convert_batch,
     parse_sitemap,
@@ -23,8 +26,12 @@ from batch import (
 from converter import (
     LLM_PRICING,
     ConversionError,
+    build_stats_and_costs,
+    clean_markdown_links_and_images,
     compute_token_metrics,
     convert_url_to_markdown,
+    count_tokens,
+    extract_clean_markdown,
 )
 from mcp_server import MCP_TOOL_NAMES, create_mcp_http_app, mcp_server
 from rag import build_rag_jsonl
@@ -62,8 +69,88 @@ class RevalidatingStaticFiles(StaticFiles):
 app.mount("/static", RevalidatingStaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024  # 4 MB (fits safely under Vercel's 4.5 MB body limit)
+
+
 class ConvertRequest(BaseModel):
     url: str
+    strip_images: bool = False
+    strip_links: bool = False
+    include_yaml: bool = False
+    format: str = "markdown"
+
+
+def _markdown_to_plain_text(markdown: str) -> str:
+    """Strip common Markdown syntax into clean, readable plain text."""
+    text = clean_markdown_links_and_images(markdown or "", strip_images=True, strip_links=True)
+    text = re.sub(r"^```[^\n]*\n?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^~~~[^\n]*\n?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s{0,3}#{1,6}\s+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s{0,3}>\s?", "", text, flags=re.MULTILINE)
+    text = re.sub(r"(\*\*|__)(.*?)\1", r"\2", text)
+    text = re.sub(r"(\*|_)(.*?)\1", r"\2", text)
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"^\s*[-*+]\s+", "- ", text, flags=re.MULTILINE)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _markdown_to_simple_html(markdown: str, title: str, source_url: str) -> str:
+    """Render clean Markdown to a lightweight standalone HTML document without extra deps."""
+    escaped_title = html_lib.escape(title or "Converted Page")
+    escaped_url = html_lib.escape(source_url or "")
+    lines = (markdown or "").splitlines()
+    blocks: list[str] = []
+    in_code = False
+    para: list[str] = []
+
+    def flush_para() -> None:
+        if para:
+            blocks.append(f"<p>{html_lib.escape(' '.join(para))}</p>")
+            para.clear()
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            flush_para()
+            if not in_code:
+                blocks.append("<pre><code>")
+                in_code = True
+            else:
+                blocks.append("</code></pre>")
+                in_code = False
+            continue
+        if in_code:
+            blocks.append(html_lib.escape(line))
+            continue
+        if not stripped:
+            flush_para()
+            continue
+        heading_match = re.match(r"^(#{1,6})\s+(.+)$", stripped)
+        if heading_match:
+            flush_para()
+            lvl = len(heading_match.group(1))
+            blocks.append(f"<h{lvl}>{html_lib.escape(heading_match.group(2))}</h{lvl}>")
+            continue
+        para.append(stripped)
+    flush_para()
+    if in_code:
+        blocks.append("</code></pre>")
+
+    source_note = (
+        f'<p style="color:#64748b;font-size:0.875rem;">Source: '
+        f'<a href="{escaped_url}">{escaped_url}</a></p>'
+        if escaped_url
+        else ""
+    )
+    body = "\n".join(blocks)
+    return (
+        f"<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n"
+        f"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\" />\n"
+        f"<title>{escaped_title}</title>\n"
+        f"<style>body{{font-family:system-ui,-apple-system,sans-serif;max-width:780px;margin:2rem auto;padding:0 1.25rem;line-height:1.65;color:#0f172a;}}pre{{background:#f1f5f9;padding:1rem;border-radius:0.5rem;overflow-x:auto;}}code{{font-family:ui-monospace,monospace;font-size:0.9em;}}</style>\n"
+        f"</head>\n<body>\n<article>\n{source_note}\n{body}\n</article>\n</body>\n</html>\n"
+    )
 
 
 class BatchConvertRequest(BaseModel):
@@ -128,7 +215,7 @@ async def mcp_info_endpoint(request: Request) -> dict[str, Any]:
 
 @app.post("/api/convert")
 async def convert_endpoint(payload: ConvertRequest):
-    """Fetch a webpage, extract clean Markdown, and compute token/cost metrics."""
+    """Fetch a webpage, extract clean Markdown, optionally format/clean it, and compute metrics."""
     try:
         result = await convert_url_to_markdown(payload.url)
     except ConversionError as exc:
@@ -142,13 +229,109 @@ async def convert_endpoint(payload: ConvertRequest):
             content={"error": f"Unexpected server error: {exc}"},
         )
 
+    output_format = (payload.format or "markdown").strip().lower()
+    markdown = clean_markdown_links_and_images(
+        result.markdown,
+        strip_images=payload.strip_images,
+        strip_links=payload.strip_links,
+    )
+    if payload.include_yaml:
+        body_tokens, _ = count_tokens(markdown)
+        fm = build_page_frontmatter(
+            title=result.title,
+            source_url=result.final_url,
+            tokens=body_tokens,
+        )
+        markdown = f"{fm}\n\n{markdown}"
+
+    stats, costs = (
+        compute_token_metrics(
+            markdown,
+            raw_html_tokens=result.stats.get("raw_html_tokens"),
+            raw_char_count=result.stats.get("raw_char_count"),
+        )
+        if (payload.strip_images or payload.strip_links or payload.include_yaml)
+        else (result.stats, result.costs)
+    )
+
+    if output_format in ("text", "txt", "plain"):
+        return {
+            "url": result.url,
+            "final_url": result.final_url,
+            "title": result.title,
+            "format": "text",
+            "markdown": markdown,
+            "content": _markdown_to_plain_text(markdown),
+            "stats": stats,
+            "costs": costs,
+        }
+    if output_format == "html":
+        return {
+            "url": result.url,
+            "final_url": result.final_url,
+            "title": result.title,
+            "format": "html",
+            "markdown": markdown,
+            "content": _markdown_to_simple_html(markdown, result.title, result.final_url),
+            "stats": stats,
+            "costs": costs,
+        }
+
     return {
         "url": result.url,
         "final_url": result.final_url,
         "title": result.title,
-        "markdown": result.markdown,
-        "stats": result.stats,
-        "costs": result.costs,
+        "format": "json" if output_format == "json" else "markdown",
+        "markdown": markdown,
+        "stats": stats,
+        "costs": costs,
+    }
+
+
+@app.post("/api/convert/file")
+async def convert_file_endpoint(file: UploadFile = File(...)):
+    """Convert an uploaded local .html/.htm file into clean Markdown and compute token metrics."""
+    filename = (file.filename or "upload.html").strip()
+    if not filename.lower().endswith((".html", ".htm")):
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Please upload a valid .html or .htm file."},
+        )
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "The uploaded file is empty."},
+        )
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        return JSONResponse(
+            status_code=413,
+            content={"error": "Uploaded HTML file exceeds the 4 MB limit."},
+        )
+
+    try:
+        raw_html = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        raw_html = raw_bytes.decode("latin-1", errors="replace")
+
+    source_label = f"file://{filename}"
+    try:
+        title, markdown = extract_clean_markdown(raw_html, source_label)
+        stats, costs = build_stats_and_costs(raw_html, markdown)
+    except ConversionError as exc:
+        return JSONResponse(status_code=exc.status_code, content={"error": exc.message})
+    except Exception as exc:
+        return JSONResponse(status_code=500, content={"error": f"Unexpected server error: {exc}"})
+
+    return {
+        "url": source_label,
+        "final_url": source_label,
+        "title": title or filename,
+        "format": "markdown",
+        "markdown": markdown,
+        "stats": stats,
+        "costs": costs,
     }
 
 

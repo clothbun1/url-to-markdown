@@ -105,6 +105,17 @@
 
         <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
           <button
+            id="api-builder-modal-btn"
+            type="button"
+            class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shadow-sm transition"
+          >
+            <svg class="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M6.28 5.22a.75.75 0 010 1.06L2.56 10l3.72 3.72a.75.75 0 01-1.06 1.06L.97 10.53a.75.75 0 010-1.06l4.25-4.25a.75.75 0 011.06 0zm7.44 0a.75.75 0 011.06 0l4.25 4.25a.75.75 0 010 1.06l-4.25 4.25a.75.75 0 01-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 010-1.06zM11.377 2.011a.75.75 0 01.612.867l-2.5 14.5a.75.75 0 01-1.478-.255l2.5-14.5a.75.75 0 01.866-.612z" clip-rule="evenodd" />
+            </svg>
+            <span>API Builder</span>
+          </button>
+
+          <button
             id="mcp-modal-btn"
             type="button"
             class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-indigo-200 dark:border-indigo-700/70 bg-indigo-50/90 dark:bg-indigo-950/50 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 shadow-sm transition"
@@ -117,7 +128,7 @@
 
           <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20 dark:ring-emerald-500/30">
             <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-            Local FastAPI Server
+            Live FastAPI API
           </span>
 
           <button
@@ -232,6 +243,28 @@
             </svg>
             <span>Instant Bookmarklet</span>
           </button>
+        </div>
+
+        <!-- Drag-and-Drop HTML File Upload (CloudConvert-style) -->
+        <div
+          id="html-dropzone"
+          tabindex="0"
+          role="button"
+          aria-label="Drop a local HTML file or click to upload"
+          class="mt-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/40 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 cursor-pointer transition"
+        >
+          <div class="flex items-center gap-2.5">
+            <svg class="h-4 w-4 text-indigo-500 dark:text-indigo-400 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d="M9.25 13.25a.75.75 0 001.5 0V4.636l2.955 3.129a.75.75 0 001.09-1.03l-4.25-4.5a.75.75 0 00-1.09 0l-4.25 4.5a.75.75 0 101.09 1.03L9.25 4.636v8.614z" />
+              <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z" />
+            </svg>
+            <span>
+              <strong class="font-semibold text-slate-800 dark:text-slate-200">Drop a saved webpage</strong>
+              (<code class="font-mono">.html</code> / <code class="font-mono">.htm</code>, up to 4 MB) or click to browse &mdash; converts offline without scraping.
+            </span>
+          </div>
+          <span class="shrink-0 font-semibold text-indigo-600 dark:text-indigo-400">Select file &rarr;</span>
+          <input id="html-file-input" type="file" accept=".html,.htm,text/html" class="sr-only" />
         </div>
 
         <!-- Loading Status Indicator -->
@@ -399,17 +432,29 @@
                 </select>
               </div>
 
-              <button
-                id="download-btn"
-                type="button"
-                class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-indigo-600 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 shadow-sm transition"
-              >
-                <svg class="h-4 w-4 text-slate-300 dark:text-indigo-100" viewBox="0 0 20 20" fill="currentColor">
-                  <path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z" />
-                  <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z" />
-                </svg>
-                Download .md
-              </button>
+              <div class="flex items-center gap-1.5 flex-1 sm:flex-initial">
+                <select
+                  id="single-export-format"
+                  aria-label="Output export format"
+                  class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-sm transition"
+                >
+                  <option value="md">.md</option>
+                  <option value="txt">.txt</option>
+                  <option value="html">.html</option>
+                  <option value="json">.json</option>
+                </select>
+                <button
+                  id="download-btn"
+                  type="button"
+                  class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-indigo-600 px-3.5 py-1.5 text-xs sm:text-sm font-medium text-white hover:bg-slate-800 dark:hover:bg-indigo-500 shadow-sm transition"
+                >
+                  <svg class="h-4 w-4 text-slate-300 dark:text-indigo-100" viewBox="0 0 20 20" fill="currentColor">
+                    <path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z" />
+                    <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z" />
+                  </svg>
+                  <span id="download-label">Download .md</span>
+                </button>
+              </div>
 
               <button
                 id="single-rag-btn"
@@ -1224,6 +1269,91 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=19"></script>
+  <!-- Interactive API Builder Modal (CloudConvert-style) -->
+  <div id="api-builder-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="api-builder-modal-title">
+    <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-6 transition-colors">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+            REST API JOB BUILDER
+          </span>
+          <h2 id="api-builder-modal-title" class="mt-2 text-lg font-bold text-slate-900 dark:text-white">
+            Interactive API Builder
+          </h2>
+          <p class="mt-0.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+            Configure your output format and cleaning options to generate ready-to-run API snippets.
+          </p>
+        </div>
+        <button id="close-api-builder-modal" type="button" aria-label="Close API Builder modal" class="rounded-lg p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="sm:col-span-2">
+          <label for="api-builder-url" class="block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 mb-1">Target URL</label>
+          <input id="api-builder-url" type="text" value="https://en.wikipedia.org/wiki/Markdown" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20" />
+        </div>
+        <div>
+          <label for="api-builder-format" class="block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 mb-1">Output Format</label>
+          <select id="api-builder-format" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
+            <option value="markdown">Markdown (.md)</option>
+            <option value="text">Plain Text (.txt)</option>
+            <option value="html">Clean HTML (.html)</option>
+            <option value="json">JSON (.json)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-700 dark:text-slate-200">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="api-builder-strip-images" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500" />
+          <span>strip_images</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="api-builder-strip-links" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500" />
+          <span>strip_links</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="api-builder-include-yaml" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500" />
+          <span>include_yaml</span>
+        </label>
+      </div>
+
+      <div class="mt-5 space-y-4">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">cURL</p>
+            <button id="copy-api-curl-btn" type="button" class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">Copy</button>
+          </div>
+          <pre class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 dark:bg-slate-950 text-slate-100 p-3 text-xs font-mono overflow-x-auto"><code id="api-builder-curl"></code></pre>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">Python (<code class="font-mono normal-case text-[11px]">httpx</code>)</p>
+            <button id="copy-api-python-btn" type="button" class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">Copy</button>
+          </div>
+          <pre class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 dark:bg-slate-950 text-slate-100 p-3 text-xs font-mono overflow-x-auto"><code id="api-builder-python"></code></pre>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">JavaScript (<code class="font-mono normal-case text-[11px]">fetch</code>)</p>
+            <button id="copy-api-js-btn" type="button" class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition">Copy</button>
+          </div>
+          <pre class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-900 dark:bg-slate-950 text-slate-100 p-3 text-xs font-mono overflow-x-auto"><code id="api-builder-js"></code></pre>
+        </div>
+
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">
+          Also supports offline file conversion via <code class="font-mono font-semibold text-slate-700 dark:text-slate-300">POST /api/convert/file</code> (multipart <code class="font-mono">file=@page.html</code>, max 4 MB).
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=20"></script>
 </body>
 </html>

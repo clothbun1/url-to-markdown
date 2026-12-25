@@ -379,6 +379,10 @@
   const copyBtn = document.getElementById("copy-btn");
   const copyLabel = document.getElementById("copy-label");
   const downloadBtn = document.getElementById("download-btn");
+  const downloadLabel = document.getElementById("download-label");
+  const singleExportFormat = document.getElementById("single-export-format");
+  const htmlDropzone = document.getElementById("html-dropzone");
+  const htmlFileInput = document.getElementById("html-file-input");
   const singleStripImages = document.getElementById("single-strip-images");
   const singleStripLinks = document.getElementById("single-strip-links");
   const singleIncludeFrontmatter = document.getElementById("single-include-frontmatter");
@@ -891,6 +895,42 @@
     }, 2000);
   });
 
+  function markdownToPlainText(markdown) {
+    let text = stripMarkdown(markdown || "", { stripImages: true, stripLinks: true });
+    text = text.replace(/^```[^\n]*\n?/gm, "").replace(/^~~~[^\n]*\n?/gm, "");
+    text = text.replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s{0,3}>\s?/gm, "");
+    text = text.replace(/(\*\*|__)([^\n]+?)\1/g, "$2").replace(/(\*|_)([^\n]+?)\1/g, "$2");
+    text = text.replace(/`([^`\n]+)`/g, "$1");
+    return text.replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  function escapeHtmlForExport(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function markdownToStandaloneHtml(markdown, title, sourceUrl) {
+    const bodyHtml =
+      typeof marked !== "undefined" && typeof DOMPurify !== "undefined"
+        ? DOMPurify.sanitize(marked.parse(markdown || ""))
+        : `<pre>${escapeHtmlForExport(markdown || "")}</pre>`;
+    const safeTitle = escapeHtmlForExport(title || "Converted Page");
+    const safeUrl = escapeHtmlForExport(sourceUrl || "");
+    const sourceNote = safeUrl
+      ? `<p style="color:#64748b;font-size:0.875rem;">Source: <a href="${safeUrl}">${safeUrl}</a></p>`
+      : "";
+    return `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8" />\n<meta name="viewport" content="width=device-width,initial-scale=1" />\n<title>${safeTitle}</title>\n<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:780px;margin:2rem auto;padding:0 1.25rem;line-height:1.65;color:#0f172a;}pre{background:#f1f5f9;padding:1rem;border-radius:0.5rem;overflow-x:auto;}code{font-family:ui-monospace,monospace;font-size:0.9em;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #cbd5e1;padding:0.5rem;}</style>\n</head>\n<body>\n<article>\n${sourceNote}\n${bodyHtml}\n</article>\n</body>\n</html>\n`;
+  }
+
+  if (singleExportFormat && downloadLabel) {
+    singleExportFormat.addEventListener("change", () => {
+      downloadLabel.textContent = `Download .${singleExportFormat.value || "md"}`;
+    });
+  }
+
   downloadBtn.addEventListener("click", () => {
     if (!currentMarkdown) return;
     const slug =
@@ -899,8 +939,108 @@
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "")
         .slice(0, 60) || "webpage";
+    const fmt = singleExportFormat ? singleExportFormat.value : "md";
+
+    if (fmt === "txt") {
+      triggerBlobDownload(
+        new Blob([markdownToPlainText(currentMarkdown)], { type: "text/plain;charset=utf-8" }),
+        `${slug}.txt`
+      );
+      return;
+    }
+    if (fmt === "html") {
+      triggerBlobDownload(
+        new Blob([markdownToStandaloneHtml(currentMarkdown, currentRawTitle || currentTitle, originalSingleUrl)], {
+          type: "text/html;charset=utf-8",
+        }),
+        `${slug}.html`
+      );
+      return;
+    }
+    if (fmt === "json") {
+      const payload = {
+        url: originalSingleUrl,
+        title: currentRawTitle || currentTitle,
+        markdown: currentMarkdown,
+        stats: originalSingleStats,
+        costs: originalSingleCosts,
+      };
+      triggerBlobDownload(
+        new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }),
+        `${slug}.json`
+      );
+      return;
+    }
     triggerBlobDownload(new Blob([currentMarkdown], { type: "text/markdown;charset=utf-8" }), `${slug}.md`);
   });
+
+  // ---- Drag-and-Drop HTML File Conversion (CloudConvert-style) ----
+  async function convertHtmlFile(file) {
+    if (!file) return;
+    const name = (file.name || "").toLowerCase();
+    if (!name.endsWith(".html") && !name.endsWith(".htm")) {
+      showError("Please choose a valid .html or .htm file.");
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      showError("Uploaded HTML file exceeds the 4 MB limit.");
+      return;
+    }
+
+    hideError();
+    setLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const resp = await fetch("/api/convert/file", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        showError(data.error || `File conversion failed with status ${resp.status}.`);
+        return;
+      }
+      renderResults(data);
+      saveConversionToHistory(data);
+    } catch {
+      showError("Could not upload the HTML file to the backend.");
+    } finally {
+      setLoading(false);
+      if (htmlFileInput) htmlFileInput.value = "";
+    }
+  }
+
+  if (htmlDropzone && htmlFileInput) {
+    htmlDropzone.addEventListener("click", () => htmlFileInput.click());
+    htmlDropzone.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        htmlFileInput.click();
+      }
+    });
+    htmlFileInput.addEventListener("change", () => {
+      if (htmlFileInput.files && htmlFileInput.files[0]) {
+        convertHtmlFile(htmlFileInput.files[0]);
+      }
+    });
+    ["dragenter", "dragover"].forEach((evtName) => {
+      htmlDropzone.addEventListener(evtName, (event) => {
+        event.preventDefault();
+        htmlDropzone.classList.add("border-indigo-500", "bg-indigo-50/70", "dark:bg-indigo-950/40");
+      });
+    });
+    ["dragleave", "drop"].forEach((evtName) => {
+      htmlDropzone.addEventListener(evtName, (event) => {
+        event.preventDefault();
+        htmlDropzone.classList.remove("border-indigo-500", "bg-indigo-50/70", "dark:bg-indigo-950/40");
+      });
+    });
+    htmlDropzone.addEventListener("drop", (event) => {
+      const files = event.dataTransfer && event.dataTransfer.files;
+      if (files && files[0]) convertHtmlFile(files[0]);
+    });
+  }
 
   // ==================== BATCH & SITEMAP MODE ====================
   const MAX_BATCH_URLS = 50;
@@ -1813,6 +1953,7 @@
       if (!ragModal.classList.contains("hidden")) closeRagModal();
       if (!bookmarkletModal.classList.contains("hidden")) closeBookmarkletModal();
       if (mcpModal && !mcpModal.classList.contains("hidden")) closeMcpModal();
+      if (apiBuilderModal && !apiBuilderModal.classList.contains("hidden")) closeApiBuilderModal();
     }
   });
 
@@ -1880,6 +2021,80 @@
   bindSimpleCopyButton(copyMcpUrlBtn, mcpEndpointUrlEl);
   bindSimpleCopyButton(copyMcpClaudeBtn, mcpClaudeCmdEl);
   bindSimpleCopyButton(copyMcpCursorBtn, mcpCursorJsonEl);
+
+  // ---- Interactive API Builder Modal (CloudConvert-style) ----
+  const apiBuilderModalBtn = document.getElementById("api-builder-modal-btn");
+  const apiBuilderModal = document.getElementById("api-builder-modal");
+  const closeApiBuilderModalBtn = document.getElementById("close-api-builder-modal");
+  const apiBuilderUrl = document.getElementById("api-builder-url");
+  const apiBuilderFormat = document.getElementById("api-builder-format");
+  const apiBuilderStripImages = document.getElementById("api-builder-strip-images");
+  const apiBuilderStripLinks = document.getElementById("api-builder-strip-links");
+  const apiBuilderIncludeYaml = document.getElementById("api-builder-include-yaml");
+  const apiBuilderCurl = document.getElementById("api-builder-curl");
+  const apiBuilderPython = document.getElementById("api-builder-python");
+  const apiBuilderJs = document.getElementById("api-builder-js");
+  const copyApiCurlBtn = document.getElementById("copy-api-curl-btn");
+  const copyApiPythonBtn = document.getElementById("copy-api-python-btn");
+  const copyApiJsBtn = document.getElementById("copy-api-js-btn");
+
+  function updateApiBuilderSnippets() {
+    const endpoint = `${getSiteUrl()}/api/convert`;
+    const payload = {
+      url: (apiBuilderUrl && apiBuilderUrl.value.trim()) || "https://en.wikipedia.org/wiki/Markdown",
+      format: (apiBuilderFormat && apiBuilderFormat.value) || "markdown",
+      strip_images: Boolean(apiBuilderStripImages && apiBuilderStripImages.checked),
+      strip_links: Boolean(apiBuilderStripLinks && apiBuilderStripLinks.checked),
+      include_yaml: Boolean(apiBuilderIncludeYaml && apiBuilderIncludeYaml.checked),
+    };
+    const jsonCompact = JSON.stringify(payload);
+    const jsonPretty = JSON.stringify(payload, null, 2);
+
+    if (apiBuilderCurl) {
+      apiBuilderCurl.textContent = `curl -X POST "${endpoint}" \\\n  -H "Content-Type: application/json" \\\n  -d '${jsonCompact}'`;
+    }
+    if (apiBuilderPython) {
+      apiBuilderPython.textContent = `import httpx\n\npayload = ${jsonPretty
+        .replace(/: true/g, ": True")
+        .replace(/: false/g, ": False")}\nresp = httpx.post("${endpoint}", json=payload, timeout=30)\nprint(resp.json())`;
+    }
+    if (apiBuilderJs) {
+      apiBuilderJs.textContent = `const resp = await fetch("${endpoint}", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify(${jsonPretty.replace(/\n/g, "\n  ")}),\n});\nconst data = await resp.json();\nconsole.log(data);`;
+    }
+  }
+
+  function openApiBuilderModal() {
+    if (!apiBuilderModal) return;
+    if (apiBuilderUrl && urlInput && urlInput.value.trim()) {
+      apiBuilderUrl.value = urlInput.value.trim();
+    }
+    if (apiBuilderStripImages && singleStripImages) apiBuilderStripImages.checked = singleStripImages.checked;
+    if (apiBuilderStripLinks && singleStripLinks) apiBuilderStripLinks.checked = singleStripLinks.checked;
+    if (apiBuilderIncludeYaml && singleIncludeFrontmatter) apiBuilderIncludeYaml.checked = singleIncludeFrontmatter.checked;
+    updateApiBuilderSnippets();
+    apiBuilderModal.classList.remove("hidden");
+  }
+
+  function closeApiBuilderModal() {
+    if (apiBuilderModal) apiBuilderModal.classList.add("hidden");
+  }
+
+  if (apiBuilderModalBtn) apiBuilderModalBtn.addEventListener("click", openApiBuilderModal);
+  if (closeApiBuilderModalBtn) closeApiBuilderModalBtn.addEventListener("click", closeApiBuilderModal);
+  if (apiBuilderModal) {
+    apiBuilderModal.addEventListener("click", (event) => {
+      if (event.target === apiBuilderModal) closeApiBuilderModal();
+    });
+  }
+  [apiBuilderUrl, apiBuilderFormat, apiBuilderStripImages, apiBuilderStripLinks, apiBuilderIncludeYaml].forEach((el) => {
+    if (el) {
+      el.addEventListener("input", updateApiBuilderSnippets);
+      el.addEventListener("change", updateApiBuilderSnippets);
+    }
+  });
+  bindSimpleCopyButton(copyApiCurlBtn, apiBuilderCurl);
+  bindSimpleCopyButton(copyApiPythonBtn, apiBuilderPython);
+  bindSimpleCopyButton(copyApiJsBtn, apiBuilderJs);
 
   const bookmarkletClickToast = document.getElementById("bookmarklet-click-toast");
   let bookmarkletToastTimeout = null;
